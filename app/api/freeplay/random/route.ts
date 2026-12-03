@@ -27,7 +27,9 @@ export async function GET() {
     .select("id")
     .eq("is_off_market", true)
     .eq("review_status", "ready")
-    .is("removed_at", null);
+    .is("removed_at", null)
+    // Same credit rule as the daily: no listing we can't attribute.
+    .not("listing_brokerage", "is", null);
   if (todayChallenge?.listing_id) {
     idQuery = idQuery.neq("id", todayChallenge.listing_id);
   }

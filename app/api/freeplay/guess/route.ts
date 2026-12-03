@@ -44,7 +44,13 @@ export async function POST(request: Request) {
     .maybeSingle();
 
   // Safety: only reveal rent for off-market, vetted listings.
-  if (!listing || !listing.is_off_market || listing.review_status !== "ready" || listing.removed_at) {
+  if (
+    !listing ||
+    !listing.is_off_market ||
+    listing.review_status !== "ready" ||
+    listing.removed_at ||
+    !listing.listing_brokerage
+  ) {
     return NextResponse.json({ error: "Listing not available" }, { status: 404 });
   }
   const actualRent = listing.actual_rent;
