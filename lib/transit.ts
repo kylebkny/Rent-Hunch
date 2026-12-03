@@ -9,6 +9,7 @@ const NEIGHBORHOOD_TRAINS: Record<string, string> = {
   greenpoint: "G",
   "bushwick": "L, J/M, M",
   "east williamsburg": "L, G",
+  ridgewood: "M, L",
   bedstuy: "A/C, G, J/M/Z",
   "bedford-stuyvesant": "A/C, G, J/M/Z",
   "bed-stuy": "A/C, G, J/M/Z",

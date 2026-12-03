@@ -4,7 +4,7 @@
 export const BOROUGHS = ["Brooklyn", "Manhattan", "Queens", "Bronx", "Staten Island"];
 
 export const BROOKLYN_NEIGHBORHOODS = [
-  "Williamsburg", "Greenpoint", "Bushwick", "Bedford-Stuyvesant", "Bed-Stuy",
+  "Williamsburg", "East Williamsburg", "Greenpoint", "Bushwick", "Bedford-Stuyvesant",
   "Clinton Hill", "Fort Greene", "Prospect Heights", "Crown Heights",
   "Park Slope", "Gowanus", "Carroll Gardens", "Cobble Hill", "Boerum Hill",
   "Downtown Brooklyn", "Brooklyn Heights", "DUMBO", "Vinegar Hill",

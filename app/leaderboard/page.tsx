@@ -1,13 +1,11 @@
 import Link from "next/link";
+import { todayET } from "@/lib/dates";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient as createAuthClient } from "@/lib/supabase/server";
 import { SITE_NAME } from "@/lib/brand";
 
 export const dynamic = "force-dynamic";
 
-function todayET(): string {
-  return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-}
 
 interface DailyRow {
   user_id: string;

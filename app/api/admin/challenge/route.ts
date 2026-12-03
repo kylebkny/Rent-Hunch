@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
+import { todayET } from "@/lib/dates";
 import { isAdmin } from "@/lib/admin-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { describeDbError } from "@/lib/db-error";
 
-function todayET(): string {
-  return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-}
 
 /**
  * Manually feature a listing as today's challenge (bypasses waiting for the
@@ -31,13 +30,16 @@ export async function POST(request: Request) {
   // Safety: never feature a still-on-market listing (would leak a live rent).
   const { data: listing } = await admin
     .from("listings")
-    .select("is_off_market")
+    .select("is_off_market, permission_received, removed_at")
     .eq("id", body.listing_id)
     .maybeSingle();
   if (!listing) {
     return NextResponse.json({ error: "Listing not found" }, { status: 404 });
   }
-  if (!listing.is_off_market) {
+  if (listing.removed_at) {
+    return NextResponse.json({ error: "Listing was taken down" }, { status: 409 });
+  }
+  if (!listing.is_off_market && !listing.permission_received) {
     return NextResponse.json(
       { error: "Listing is still on-market — mark it off-market before featuring" },
       { status: 409 }
@@ -74,7 +76,10 @@ export async function POST(request: Request) {
     .single();
 
   if (error || !challenge) {
-    return NextResponse.json({ error: "Could not create challenge" }, { status: 500 });
+    return NextResponse.json(
+      { error: error ? describeDbError(error, "Could not create challenge") : "Could not create challenge" },
+      { status: 500 }
+    );
   }
 
   await admin.from("listings").update({ status: "used" }).eq("id", body.listing_id);

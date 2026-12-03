@@ -58,6 +58,10 @@ export interface TodayChallengeResponse {
   } | null;
   /** The hint token's reveal, if already spent this puzzle — else null. */
   hint: HintReveal | null;
+  /** "Listing provided by …" for other brokers' listings, else null. */
+  credit: string | null;
+  /** True when photos were removed at the owner's request (takedown). */
+  photos_removed: boolean;
 }
 
 /** Intermediate response after a non-final guess. */
@@ -82,6 +86,9 @@ export interface GuessFinalResponse {
   streak: number;
   display_name: string | null;
   listing_url: string | null;
+  /** "Listed rent" / "Leased rent". */
+  rent_label: string;
+  credit: string | null;
   rank: number;
   players_today: number;
 }

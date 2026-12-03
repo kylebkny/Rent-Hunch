@@ -2,6 +2,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ExrListingRaw } from "@/lib/exr/scraper";
 import { deriveTransit, KNOWN_NEIGHBORHOODS } from "@/lib/transit";
+import { canonicalNeighborhood } from "@/lib/neighborhood-canon";
+import { todayET } from "@/lib/dates";
 import { lookupYearBuilt } from "@/lib/pluto";
 import { mapWithConcurrency } from "@/lib/concurrency";
 
@@ -11,6 +13,8 @@ const PLUTO_CONCURRENCY = 5;
 
 const KNOWN = new Set(KNOWN_NEIGHBORHOODS.map((n) => n.toLowerCase()));
 const ELIGIBLE_BOROUGHS = new Set(["brooklyn", "manhattan"]);
+// Outside those boroughs, only neighborhoods the game is built around.
+const ELIGIBLE_NEIGHBORHOODS = new Set(["Ridgewood"]);
 
 export interface IngestResult {
   scraped: number;
@@ -25,6 +29,8 @@ export interface IngestResult {
 function isEligible(raw: ExrListingRaw): boolean {
   if (raw.borough && ELIGIBLE_BOROUGHS.has(raw.borough.toLowerCase())) return true;
   if (raw.neighborhood && KNOWN.has(raw.neighborhood.trim().toLowerCase())) return true;
+  const canonical = canonicalNeighborhood(raw.neighborhood);
+  if (canonical && ELIGIBLE_NEIGHBORHOODS.has(canonical)) return true;
   return false;
 }
 
@@ -40,8 +46,9 @@ function isComplete(raw: ExrListingRaw): boolean {
 }
 
 function toInsertRow(raw: ExrListingRaw) {
+  const neighborhood = canonicalNeighborhood(raw.neighborhood) ?? raw.neighborhood!.trim();
   return {
-    neighborhood: raw.neighborhood!.trim(),
+    neighborhood,
     city: raw.borough?.trim() || "Brooklyn",
     beds: raw.beds!,
     // Half baths are preserved — the column is numeric(3,1). Snap to the
@@ -49,7 +56,7 @@ function toInsertRow(raw: ExrListingRaw) {
     baths: Math.round(raw.baths! * 2) / 2,
     sqft: null,
     amenities: [],
-    transit: deriveTransit(raw.neighborhood!.trim()),
+    transit: deriveTransit(neighborhood),
     nearby: null,
     actual_rent: raw.rent!,
     photos: raw.photos, // EXR CDN URLs (hybrid); re-host at vet time if desired
@@ -58,6 +65,7 @@ function toInsertRow(raw: ExrListingRaw) {
     // — filled in just before insert, see below.
     year_built: null as number | null,
     source: "exr" as const,
+    listing_brokerage: "EXR",
     review_status: "draft" as const,
     is_off_market: false,
     status: "active" as const,
@@ -87,12 +95,14 @@ export async function ingestScrapedListings(
 
   const { data: existingRows } = await admin
     .from("listings")
-    .select("id, exr_listing_url, status")
-    .eq("source", "exr");
+    .select("id, exr_listing_url, status, removed_at")
+    .in("source", ["exr", "exr_archive"]);
 
-  const existing = new Map<string, { id: string; status: string }>();
+  const existing = new Map<string, { id: string; status: string; removed: boolean }>();
   for (const row of existingRows ?? []) {
-    if (row.exr_listing_url) existing.set(row.exr_listing_url, { id: row.id, status: row.status });
+    if (row.exr_listing_url) {
+      existing.set(row.exr_listing_url, { id: row.id, status: row.status, removed: !!row.removed_at });
+    }
   }
 
   const toInsert: ReturnType<typeof toInsertRow>[] = [];
@@ -102,7 +112,8 @@ export async function ingestScrapedListings(
     const found = existing.get(raw.exr_listing_url);
     if (!found) {
       toInsert.push(toInsertRow(raw));
-    } else if (found.status !== "used") {
+    } else if (found.status !== "used" && !found.removed) {
+      // (A taken-down unit is never refreshed: no photos come back.)
       // Refresh volatile fields; never wipe existing photos with an empty
       // set, and never touch a human's review_status.
       const update: Record<string, unknown> = { actual_rent: raw.rent!, is_off_market: false };
@@ -131,14 +142,18 @@ export async function ingestScrapedListings(
   // ANYWHERE on the site this run (and not already used) has left the site:
   // mark it off-market/featurable.
   const absentIds = (existingRows ?? [])
-    .filter((row) => row.exr_listing_url && !seen.has(row.exr_listing_url) && row.status !== "used")
+    .filter(
+      (row) =>
+        row.exr_listing_url && !seen.has(row.exr_listing_url) && row.status !== "used" && !row.removed_at
+    )
     .map((row) => row.id);
 
   let markedOffMarket = 0;
   if (absentIds.length > 0) {
     const { data } = await admin
       .from("listings")
-      .update({ is_off_market: true })
+      // The day we noticed it leave the site is our best "leased" date.
+      .update({ is_off_market: true, leased_at: todayET() })
       .in("id", absentIds)
       .eq("is_off_market", false)
       .select("id");

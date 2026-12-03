@@ -7,6 +7,8 @@ const NEIGHBORHOOD_VIBES: Record<string, string> = {
   williamsburg: "Trendy, waterfront, nightlife — one of Brooklyn's priciest",
   greenpoint: "Polish roots, artsy, waterfront — upscale and rising",
   "bushwick": "Artsy, industrial, big nightlife — hip but more affordable",
+  "east williamsburg": "Warehouses, studios, bars off the L — between Williamsburg and Bushwick",
+  ridgewood: "Queens side of the L/M border — row houses, quieter, rising",
   "bedford-stuyvesant": "Historic brownstones, rapidly gentrifying",
   "bed-stuy": "Historic brownstones, rapidly gentrifying",
   "clinton hill": "Leafy, brownstones, near Pratt — well-to-do",
