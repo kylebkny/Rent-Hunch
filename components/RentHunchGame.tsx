@@ -139,28 +139,28 @@ export function RentHunchGame() {
   }
 
   if (status === "loading") {
-    return <p className="text-center text-faint">Pulling the file…</p>;
+    return <p className="text-center text-pub-muted">Pulling the file…</p>;
   }
 
   if (status === "error") {
     return (
-      <div className="w-full max-w-md mx-auto rounded-3xl bg-paper text-ink p-8 text-center shadow-2xl shadow-black/40">
-        <p className="text-muted">{errorMessage}</p>
+      <div className="w-full max-w-md mx-auto rounded-3xl bg-pub-ink text-pub-bg p-8 text-center shadow-2xl shadow-pub-ink/15">
+        <p className="text-panel-2">{errorMessage}</p>
       </div>
     );
   }
 
   if (status === "empty") {
     return (
-      <div className="w-full max-w-md mx-auto rounded-3xl bg-paper text-ink p-8 text-center flex flex-col gap-3 shadow-2xl shadow-black/40">
-        <p className="text-4xl">🏠</p>
+      <div className="w-full max-w-md mx-auto rounded-3xl bg-pub-ink text-pub-bg p-8 text-center flex flex-col gap-3 shadow-2xl shadow-pub-ink/15">
+        
         <p className="font-semibold text-lg">No listing today — yet.</p>
-        <p className="text-sm text-muted">
+        <p className="text-sm text-panel-2">
           A fresh NYC rental drops every morning. In the meantime, try a random one.
         </p>
         <Link
           href="/play"
-          className="mt-1 rounded-full bg-ink text-paper font-semibold py-3 px-6 hover:bg-ink-soft transition"
+          className="mt-1 rounded-full bg-pub-bg text-pub-ink font-semibold py-3 px-6 hover:bg-pub-bg-soft transition"
         >
           Play a random listing →
         </Link>
@@ -170,11 +170,11 @@ export function RentHunchGame() {
 
   if (status === "played-elsewhere" && today?.guess) {
     return (
-      <div className="w-full max-w-md mx-auto rounded-3xl bg-paper text-ink p-8 text-center flex flex-col gap-3 shadow-2xl shadow-black/40">
+      <div className="w-full max-w-md mx-auto rounded-3xl bg-pub-ink text-pub-bg p-8 text-center flex flex-col gap-3 shadow-2xl shadow-pub-ink/15">
         <p className="eyebrow">{SITE_NAME} #{today.edition}</p>
-        <p className="text-muted">You already played today.</p>
+        <p className="text-panel-2">You already played today.</p>
         <p className="text-3xl font-bold tabular-nums">{today.guess.score}/1000 pts</p>
-        <p className="text-xs text-faint">Full results are on the device you played from.</p>
+        <p className="text-xs text-panel-2">Full results are on the device you played from.</p>
       </div>
     );
   }
@@ -196,6 +196,8 @@ export function RentHunchGame() {
         hint={today.hint}
         onUseHint={handleUseHint}
         usingHint={usingHint}
+        credit={today.credit}
+        photosRemoved={today.photos_removed}
       />
     );
   }

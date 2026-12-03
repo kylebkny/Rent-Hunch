@@ -16,6 +16,9 @@ import {
   NYC_NEIGHBORHOODS,
   formatBedsBaths,
 } from "@/lib/listing-options";
+import { resolveNeighborhood } from "@/lib/neighborhood-canon";
+import { isExrBrokerage } from "@/lib/credit";
+import { SEED_EXPORT_SQL } from "@/lib/seed";
 
 interface Listing {
   id: string;
@@ -34,11 +37,24 @@ interface Listing {
   lat: number | null;
   lng: number | null;
   exr_listing_url: string | null;
-  source: "manual" | "exr";
+  source: "manual" | "exr" | "exr_archive" | "streeteasy";
   review_status: "draft" | "ready";
   status: "active" | "used";
   is_off_market: boolean;
+  listing_brokerage: string | null;
+  permission_received: boolean;
+  rent_kind: "listed" | "leased";
+  removed_at: string | null;
+  removal_reason: string | null;
+  needs_attention: string[] | null;
 }
+
+const ATTENTION_LABEL: Record<string, string> = {
+  missing_photo: "no photo",
+  missing_rent: "no rent",
+  missing_brokerage: "no brokerage",
+  photo_unreachable: "photo unreachable",
+};
 
 type Filter = "all" | "exr" | "manual" | "drafts" | "ready";
 
@@ -52,6 +68,7 @@ const EMPTY_FORM = {
   nearby: "",
   actual_rent: "",
   listing_url: "",
+  listing_brokerage: "",
 };
 
 
@@ -87,6 +104,8 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
     has_today: boolean;
     pool_count?: number;
     runway_days?: number;
+    days_queued?: number;
+    attention?: Record<string, number>;
     today_listing?: { listing_id: string; label: string } | null;
     scheduled: { challenge_date: string; listing_id: string; label: string }[];
   }>({ has_today: false, scheduled: [] });
@@ -107,6 +126,10 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [permission, setPermission] = useState(false);
+  const [offMarket, setOffMarket] = useState(true);
+  const [importSource, setImportSource] = useState<"manual" | "streeteasy">("manual");
+  const [seedUploading, setSeedUploading] = useState(false);
 
   const load = useCallback(async () => {
     const [r1, r2] = await Promise.all([
@@ -124,7 +147,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
 
   const filtered = useMemo(() => {
     const byFilter =
-      filter === "exr" ? listings.filter((l) => l.source === "exr")
+      filter === "exr" ? listings.filter((l) => l.source === "exr" || l.source === "exr_archive")
       : filter === "manual" ? listings.filter((l) => l.source === "manual")
       : filter === "drafts" ? listings.filter((l) => l.review_status === "draft")
       : filter === "ready" ? listings.filter((l) => l.review_status === "ready")
@@ -140,7 +163,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
 
   const counts = useMemo(
     () => ({
-      exr: listings.filter((l) => l.source === "exr").length,
+      exr: listings.filter((l) => l.source === "exr" || l.source === "exr_archive").length,
       drafts: listings.filter((l) => l.review_status === "draft").length,
       photoless: listings.filter((l) => l.source === "exr" && l.photos.length === 0).length,
     }),
@@ -177,16 +200,32 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
     setImportUrl("");
     setImportHtml("");
     setShowPaste(false);
+    setPermission(false);
+    setOffMarket(true);
+    setImportSource("manual");
   }
 
-  function handleResolved(r: ResolvedAddress) {
-    setForm((f) => ({
+  /**
+   * Merge a geocode into the form. The neighborhood goes through
+   * resolveNeighborhood: a canonical geocoded name wins, otherwise the page's
+   * (or typed) value is kept — never blanked, never replaced by a raw
+   * Google sub-locality that isn't one of ours.
+   */
+  function handleResolved(r: ResolvedAddress, pageNeighborhood?: string | null): string {
+    const { value } = resolveNeighborhood({
+      geocoded: r.neighborhood,
+      page: pageNeighborhood !== undefined ? pageNeighborhood : form.neighborhood,
+    });
+    setForm((f) => {
+      return {
       ...f,
-      neighborhood: r.neighborhood ?? f.neighborhood,
+      neighborhood: value ?? f.neighborhood,
       city: r.borough && BOROUGHS.includes(r.borough) ? r.borough : f.city,
       transit: r.transit ?? f.transit,
-    }));
+      };
+    });
     setGeo({ address: r.address, lat: r.lat, lng: r.lng });
+    return value ?? "";
   }
 
   /** Paste a StreetEasy link → fill as much of the form as we can read. */
@@ -220,9 +259,13 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
     }
 
     const l = d.listing;
+    setImportSource("streeteasy");
+    const pageNeighborhood = resolveNeighborhood({ page: l.neighborhood }).value;
+    let finalNeighborhood: string = pageNeighborhood ?? form.neighborhood;
     setForm((f) => ({
       ...f,
-      neighborhood: l.neighborhood ?? f.neighborhood,
+      neighborhood: pageNeighborhood ?? f.neighborhood,
+      listing_brokerage: l.brokerage ?? f.listing_brokerage,
       city: l.city && BOROUGHS.includes(l.city) ? l.city : f.city,
       beds: l.beds != null ? String(l.beds) : f.beds,
       baths: l.baths != null ? String(l.baths) : f.baths,
@@ -242,7 +285,9 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
       const r = await geocodeAddress(l.geocode_address);
       if (r) {
         geocoded = true;
-        handleResolved({ ...r, address: l.address ?? r.address });
+        finalNeighborhood =
+          handleResolved({ ...r, address: l.address ?? r.address }, pageNeighborhood ?? form.neighborhood) ||
+          finalNeighborhood;
       }
     }
 
@@ -251,7 +296,9 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
     // impossible to tell apart from a field that stayed blank.
     const parts: string[] = [];
     if (l.address) parts.push(`address “${l.address}”`);
-    if (l.neighborhood) parts.push(`neighborhood “${l.neighborhood}”`);
+    // Report what's actually in the field now, not what the server parsed.
+    if (finalNeighborhood) parts.push(`neighborhood “${finalNeighborhood}”`);
+    if (l.brokerage) parts.push(`brokerage “${l.brokerage}”`);
     if (l.city) parts.push(`borough “${l.city}”`);
     if (l.actual_rent != null) parts.push(`rent $${Number(l.actual_rent).toLocaleString()}`);
     if (l.beds != null) parts.push(`${l.beds} bed`);
@@ -283,7 +330,11 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
       nearby: l.nearby ?? "",
       actual_rent: String(l.actual_rent),
       listing_url: l.listing_url ?? "",
+      listing_brokerage: l.listing_brokerage ?? "",
     });
+    setPermission(l.permission_received);
+    setOffMarket(l.is_off_market);
+    setImportSource(l.source === "streeteasy" ? "streeteasy" : "manual");
     setAmenities(l.amenities ?? []);
     setPhotos(l.photos ?? []);
     setGeo({ address: l.address ?? "", lat: l.lat ?? null, lng: l.lng ?? null });
@@ -336,7 +387,15 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
       address: geo.address || null,
       lat: geo.lat,
       lng: geo.lng,
+      listing_brokerage: form.listing_brokerage,
+      permission_received: permission,
+      ...(editingId ? {} : { is_off_market: offMarket, source: importSource }),
     };
+    if (!form.listing_brokerage.trim()) {
+      setSaving(false);
+      setMessage("Listing brokerage is required — use “EXR” for our own listings.");
+      return;
+    }
     const res = editingId
       ? await fetch(`/api/admin/listings/${editingId}`, {
           method: "PATCH",
@@ -358,19 +417,77 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
     }
   }
 
-  async function patchListing(id: string, patch: Partial<Listing>) {
+  async function patchListing(id: string, patch: Partial<Listing> & { confirm_leased?: boolean }) {
     const res = await fetch(`/api/admin/listings/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     });
-    if (res.ok) load();
-    else setMessage((await res.json()).error ?? "Update failed.");
+    if (res.ok) {
+      load();
+      return;
+    }
+    const d = await res.json();
+    // Another broker's listing: flipping it off-market is a claim that it has
+    // leased, which is what takes it outside 19 NYCRR 175.25.
+    if (res.status === 409 && d.needs_confirm_leased) {
+      if (window.confirm(`${d.error ?? "This is another broker's listing."}\n\nConfirm the unit has leased or is off the market?`)) {
+        await patchListing(id, { ...patch, confirm_leased: true });
+      }
+      return;
+    }
+    setMessage(d.error ?? "Update failed.");
   }
 
-  async function approve(id: string) {
+  async function approve(l: Listing) {
+    const other = !isExrBrokerage(l.listing_brokerage);
+    if (other && !l.is_off_market && !l.permission_received) {
+      if (!window.confirm(`${l.listing_brokerage ?? "Unknown broker"}'s listing is still marked on-market and has no permission on file. Approving marks it leased/off-market. Has it leased?`)) return;
+      await patchListing(l.id, { review_status: "ready", is_off_market: true, confirm_leased: true });
+      return;
+    }
     if (!window.confirm("Approve this listing for the game? Its rent will be shown publicly once it's featured.")) return;
-    await patchListing(id, { review_status: "ready", is_off_market: true });
+    await patchListing(l.id, { review_status: "ready", is_off_market: l.is_off_market || !other });
+  }
+
+  async function takedown(l: Listing) {
+    const reason = window.prompt(
+      "Take this listing down? Photos and the listing link are blanked everywhere, including past rounds; guesses and scores stay.\n\nReason (e.g. “owner request”):",
+      "owner request"
+    );
+    if (reason === null) return;
+    const res = await fetch(`/api/admin/listings/${l.id}/takedown`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: reason.trim() || "owner request" }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (res.ok) {
+      setMessage("Taken down. Photos and link removed; its scheduled dates were cleared — hit Refill now to backfill them.");
+      if (editingId === l.id) resetForm();
+      load();
+    } else setMessage(d.error ?? "Takedown failed.");
+  }
+
+  async function uploadSeed(file: File | null) {
+    if (!file) return;
+    setSeedUploading(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch("/api/admin/import-seed", { method: "POST", body: fd });
+    const d = await res.json().catch(() => ({}));
+    setSeedUploading(false);
+    if (res.ok) {
+      const skipped = Object.entries((d.skipped ?? {}) as Record<string, number>)
+        .map(([why, n]) => `${n} ${why}`)
+        .join(", ");
+      setMessage(
+        `Seed: ${d.inserted ?? 0} added as drafts, ${d.already_had ?? 0} already here` +
+          (skipped ? `, skipped ${skipped}` : "") +
+          ". Run Refill now to vet and queue them."
+      );
+      load();
+    } else setMessage(d.error ?? "Seed upload failed.");
   }
 
   async function setAsToday(id: string, replace = false) {
@@ -466,12 +583,15 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
     const res = await fetch("/api/admin/schedule/autofill", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ days: 14 }),
     });
     const d = await res.json();
     setAutofilling(false);
     if (res.ok) {
-      setMessage(d.filled > 0 ? `Auto-filled ${d.filled} day${d.filled === 1 ? "" : "s"}.` : d.message ?? "Nothing to fill.");
+      setMessage(
+        `Queued ${d.filled} new day${d.filled === 1 ? "" : "s"}; ${d.days_queued} day${d.days_queued === 1 ? "" : "s"} covered now` +
+          (d.vetted ? `, ${d.vetted} archive listing${d.vetted === 1 ? "" : "s"} auto-vetted` : "") +
+          (d.stopped_early ? ". Ran out of time — run again to continue." : ".")
+      );
       load();
     } else {
       setMessage(d.error ?? "Could not auto-fill.");
@@ -529,7 +649,14 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
   }
 
   const eligible = useMemo(
-    () => listings.filter((l) => l.status === "active" && l.is_off_market && l.review_status === "ready"),
+    () =>
+      listings.filter(
+        (l) =>
+          l.status === "active" &&
+          !l.removed_at &&
+          l.review_status === "ready" &&
+          (l.is_off_market || l.permission_received)
+      ),
     [listings]
   );
 
@@ -543,52 +670,57 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
       <header className="flex items-end justify-between">
         <div>
           <p className="eyebrow">Admin · {adminEmail}</p>
-          <h1 className="text-3xl font-extrabold tracking-tight text-paper">Listings</h1>
+          <h1 className="text-h2 leading-none text-pub-ink">Listings</h1>
         </div>
-        <Link href="/admin/analytics" className="text-sm text-faint hover:text-paper underline">Analytics →</Link>
+        <Link href="/admin/analytics" className="text-sm text-pub-muted hover:text-pub-ink underline">Analytics →</Link>
       </header>
 
-      {message && <p className="rounded-xl bg-paper text-ink px-4 py-2.5 text-sm">{message}</p>}
+      {message && <p className="rounded-xl bg-pub-ink text-pub-bg px-4 py-2.5 text-sm">{message}</p>}
 
-      <section className="rounded-3xl bg-paper text-ink p-6 flex flex-col gap-4 shadow-2xl shadow-black/40">
+      <section className="rounded-3xl bg-pub-ink text-pub-bg p-6 flex flex-col gap-4 shadow-2xl shadow-pub-ink/15">
         <div className="flex items-center justify-between gap-3">
           <p className="eyebrow">Schedule</p>
-          {schedule.runway_days != null && (
+          {schedule.days_queued != null && (
             <span
-              className={`text-xs font-semibold rounded-full px-3 py-1 ${
-                schedule.runway_days >= 7
-                  ? "bg-success-bg text-success"
-                  : schedule.runway_days >= 3
-                    ? "bg-amber-100 text-amber-700"
-                    : "bg-red-100 text-red-700"
+              className={`text-xs font-semibold rounded-full px-3 py-1 tabular-nums ${
+                schedule.days_queued >= 14 ? "bg-panel-soft text-pub-bg" : "border border-gold text-pub-bg"
               }`}
             >
-              ~{schedule.runway_days} day{schedule.runway_days === 1 ? "" : "s"} of runway
+              {schedule.days_queued} day{schedule.days_queued === 1 ? "" : "s"} queued
+              {schedule.days_queued < 14 ? " · low" : ""}
             </span>
           )}
         </div>
+        {schedule.attention && Object.keys(schedule.attention).length > 0 && (
+          <p className="text-xs text-panel-2">
+            Held back:{" "}
+            {Object.entries(schedule.attention)
+              .map(([k, n]) => `${n} ${ATTENTION_LABEL[k] ?? k}`)
+              .join(" · ")}
+          </p>
+        )}
         <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-muted">
+          <p className="text-sm text-panel-2">
             {schedule.pool_count ?? 0} ready listing{(schedule.pool_count ?? 0) === 1 ? "" : "s"} in the pool ·{" "}
             {schedule.scheduled.length} queued ahead
           </p>
           <button
             type="button"
             onClick={autofillSchedule}
-            disabled={autofilling || (schedule.pool_count ?? 0) === 0}
-            className="rounded-full border border-line text-ink px-4 py-1.5 text-sm font-medium shrink-0 hover:border-ink transition disabled:opacity-50"
+            disabled={autofilling}
+            className="rounded-full border border-panel-rule text-pub-bg px-4 py-1.5 text-sm font-medium shrink-0 hover:border-pub-bg transition disabled:opacity-50"
           >
-            {autofilling ? "Filling…" : "Auto-fill 14 days"}
+            {autofilling ? "Refilling…" : "Refill now"}
           </button>
         </div>
         {!schedule.has_today && (
-          <p className="text-sm text-red-600">⚠ No challenge is set for today. Use “Set as today” on a listing below.</p>
+          <p className="text-sm font-semibold text-pub-bg border-l-2 border-gold pl-3">No round is set for today. It will be picked on first load, or use “Set as today” below.</p>
         )}
         {schedule.has_today && schedule.today_listing && (
-          <div className="flex items-center justify-between gap-3 rounded-xl bg-mist px-3 py-2 text-sm">
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-panel-soft px-3 py-2 text-sm">
             <span className="min-w-0">
               <span className="font-semibold">Today</span>{" "}
-              <span className="text-muted">· {schedule.today_listing.label}</span>
+              <span className="text-panel-2">· {schedule.today_listing.label}</span>
             </span>
             <button
               onClick={() => editListingById(schedule.today_listing!.listing_id)}
@@ -599,20 +731,28 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
           </div>
         )}
         {schedule.scheduled.length === 0 ? (
-          <p className="text-sm text-muted">Nothing scheduled ahead. Queue upcoming days below.</p>
+          <p className="text-sm text-panel-2">Nothing scheduled ahead. Queue upcoming days below.</p>
         ) : (
-          <ul className="flex flex-col divide-y divide-line text-sm">
+          <ul className="flex flex-col divide-y divide-panel-rule text-sm">
             {schedule.scheduled.map((s) => (
               <li key={s.challenge_date} className="flex items-center justify-between py-2 gap-3">
                 <span className="min-w-0">
                   <span className="font-semibold tabular-nums">{s.challenge_date}</span>{" "}
-                  <span className="text-muted">· {s.label}</span>
+                  <span className="text-panel-2">· {s.label}</span>
                 </span>
                 <span className="flex items-center gap-3 shrink-0">
                   <button onClick={() => editListingById(s.listing_id)} className="text-xs underline">
                     Edit
                   </button>
-                  <button onClick={() => removeSchedule(s.challenge_date)} className="text-xs text-red-600 underline">
+                  <a
+                    href={`/api/admin/export/${s.listing_id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs underline"
+                  >
+                    Post image
+                  </a>
+                  <button onClick={() => removeSchedule(s.challenge_date)} className="text-xs text-panel-2 underline">
                     Remove
                   </button>
                 </span>
@@ -621,8 +761,8 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
           </ul>
         )}
         {eligible.length === 0 ? (
-          <p className="text-sm text-muted">
-            No featurable listings yet. Approve a listing below (<span className="font-medium text-ink">Approve for game</span>) to schedule it.
+          <p className="text-sm text-panel-2">
+            No featurable listings yet. Approve a listing below (<span className="font-medium text-pub-bg">Approve for game</span>) to schedule it.
           </p>
         ) : (
           <div className="flex flex-col sm:flex-row gap-2">
@@ -635,24 +775,24 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
               ))}
             </select>
             <input type="date" value={schedDate} min={tomorrow} onChange={(e) => setSchedDate(e.target.value)} className={inputClass} />
-            <button type="button" onClick={addSchedule} disabled={!schedListing || !schedDate} className="rounded-full bg-ink text-paper px-5 py-2 text-sm font-medium shrink-0 disabled:opacity-50">
+            <button type="button" onClick={addSchedule} disabled={!schedListing || !schedDate} className="rounded-full bg-pub-bg text-pub-ink px-5 py-2 text-sm font-medium shrink-0 disabled:opacity-50">
               Schedule
             </button>
           </div>
         )}
       </section>
 
-      <form onSubmit={handleSubmit} className="rounded-3xl bg-paper text-ink p-6 flex flex-col gap-4 shadow-2xl shadow-black/40">
+      <form onSubmit={handleSubmit} className="rounded-3xl bg-pub-ink text-pub-bg p-6 flex flex-col gap-4 shadow-2xl shadow-pub-ink/15">
         <div className="flex items-center justify-between">
           <p className="eyebrow">{editingId ? "Edit listing" : "New listing"}</p>
           {editingId && (
-            <button type="button" onClick={resetForm} className="text-xs text-muted underline">
+            <button type="button" onClick={resetForm} className="text-xs text-panel-2 underline">
               Cancel edit
             </button>
           )}
         </div>
 
-        <div className="rounded-2xl bg-mist p-4 flex flex-col gap-2">
+        <div className="rounded-2xl bg-panel-soft p-4 flex flex-col gap-2">
           <span className="eyebrow">Import from StreetEasy</span>
           <div className="flex flex-col sm:flex-row gap-2">
             <input
@@ -665,7 +805,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
               type="button"
               onClick={importFromStreetEasy}
               disabled={importing || (!importUrl.trim() && !importHtml.trim())}
-              className="rounded-full bg-ink text-paper px-5 py-2 text-sm font-medium shrink-0 disabled:opacity-50"
+              className="rounded-full bg-pub-bg text-pub-ink px-5 py-2 text-sm font-medium shrink-0 disabled:opacity-50"
             >
               {importing ? "Importing…" : "Import"}
             </button>
@@ -673,13 +813,13 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
           <button
             type="button"
             onClick={() => setShowPaste((v) => !v)}
-            className="text-xs text-muted underline self-start"
+            className="text-xs text-panel-2 underline self-start"
           >
             {showPaste ? "Hide paste box" : "StreetEasy blocked it? Paste the page instead"}
           </button>
           {showPaste && (
             <>
-              <p className="text-xs text-muted">
+              <p className="text-xs text-panel-2">
                 Open the listing, select all (⌘A) and copy (⌘C), then paste here — plain
                 text is enough for rent, beds, baths, sqft and amenities. Pasting the page
                 source instead (right-click → View Page Source) also gets the photos.
@@ -694,7 +834,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
             </>
           )}
           {importDiag && (
-            <details className="text-xs text-muted">
+            <details className="text-xs text-panel-2">
               <summary className="cursor-pointer underline">What the fetch got back</summary>
               <pre className="mt-1 whitespace-pre-wrap font-mono">{importDiag}</pre>
             </details>
@@ -709,7 +849,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
             placeholder="Filled by the search above or a StreetEasy import"
             className={inputClass}
           />
-          <p className="mt-1 text-xs text-muted">
+          <p className="mt-1 text-xs text-panel-2">
             {geo.lat != null && geo.lng != null
               ? "📍 Geocoded — map pin saved."
               : geo.address
@@ -768,6 +908,39 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
           <input value={form.listing_url} onChange={(e) => setField("listing_url", e.target.value)} placeholder="https://…" className={inputClass} />
         </Field>
 
+        <div className="rounded-2xl bg-panel-soft p-4 flex flex-col gap-3">
+          <span className="eyebrow">Listing credit &amp; permission</span>
+          <Field label="Listing brokerage" required>
+            <input
+              required
+              value={form.listing_brokerage}
+              onChange={(e) => setField("listing_brokerage", e.target.value)}
+              placeholder="EXR, or the broker the listing credits"
+              className={inputClass}
+            />
+          </Field>
+          {form.listing_brokerage.trim() && !isExrBrokerage(form.listing_brokerage) && (
+            <p className="text-xs text-panel-2">
+              Shown to players as “Listing provided by {form.listing_brokerage.trim()}”.
+            </p>
+          )}
+          {!editingId && (
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={offMarket} onChange={(e) => setOffMarket(e.target.checked)} className="mt-1" />
+              <span>Leased / off the market</span>
+            </label>
+          )}
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" checked={permission} onChange={(e) => setPermission(e.target.checked)} className="mt-1" />
+            <span>
+              Written permission from the listing broker
+              <span className="block text-xs text-panel-2">
+                Required before another broker’s active listing can be featured (19 NYCRR 175.25).
+              </span>
+            </span>
+          </label>
+        </div>
+
         <div className="flex flex-col gap-2">
           <span className="eyebrow">Amenities</span>
           <div className="flex flex-wrap gap-1.5">
@@ -778,7 +951,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
                   key={a}
                   type="button"
                   onClick={() => toggleAmenity(a)}
-                  className={`rounded-full px-3 py-1 text-sm border transition ${on ? "bg-ink text-paper border-ink" : "border-line text-muted hover:border-ink"}`}
+                  className={`rounded-full px-3 py-1 text-sm border transition ${on ? "bg-pub-bg text-pub-ink border-pub-bg" : "border-panel-rule text-panel-2 hover:border-pub-bg"}`}
                 >
                   {a}
                 </button>
@@ -793,7 +966,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
               placeholder="Add custom amenity"
               className={inputClass}
             />
-            <button type="button" onClick={addCustomAmenity} className="rounded-xl border border-line px-4 text-sm shrink-0">Add</button>
+            <button type="button" onClick={addCustomAmenity} className="rounded-xl border border-panel-rule px-4 text-sm shrink-0">Add</button>
           </div>
         </div>
 
@@ -804,17 +977,17 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
               <div key={i} className="relative">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={url} alt={`Photo ${i + 1}`} className="h-16 w-24 object-cover rounded-lg" />
-                <button type="button" onClick={() => setPhotos((p) => p.filter((_, j) => j !== i))} className="absolute -top-1.5 -right-1.5 h-5 w-5 rounded-full bg-ink text-paper text-xs">✕</button>
+                <button type="button" onClick={() => setPhotos((p) => p.filter((_, j) => j !== i))} className="absolute -top-1.5 -right-1.5 h-5 w-5 rounded-full bg-pub-bg text-pub-ink text-xs">✕</button>
               </div>
             ))}
-            <label className="h-16 w-24 rounded-lg border border-dashed border-line flex items-center justify-center text-xs text-muted cursor-pointer">
+            <label className="h-16 w-24 rounded-lg border border-dashed border-panel-rule flex items-center justify-center text-xs text-panel-2 cursor-pointer">
               {uploading ? "…" : "+ Add"}
               <input type="file" accept="image/*" multiple hidden onChange={(e) => handleUpload(e.target.files)} />
             </label>
           </div>
         </div>
 
-        <button type="submit" disabled={saving || uploading} className="rounded-full bg-ink text-paper font-semibold py-3 hover:bg-ink-soft transition disabled:opacity-50">
+        <button type="submit" disabled={saving || uploading} className="rounded-full bg-pub-bg text-pub-ink font-semibold py-3 hover:bg-pub-bg-soft transition disabled:opacity-50">
           {saving ? "Saving…" : editingId ? "Update listing" : "Save listing"}
         </button>
       </form>
@@ -826,7 +999,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
             <button
               onClick={syncExr}
               disabled={syncing}
-              className="rounded-full bg-paper/10 text-paper text-xs px-3 py-1 hover:bg-paper/20 transition disabled:opacity-50"
+              className="rounded-full bg-pub-ink/10 text-pub-ink text-xs px-3 py-1 hover:bg-pub-ink/20 transition disabled:opacity-50"
             >
               {syncing ? "Syncing EXR…" : "↻ Sync EXR now"}
             </button>
@@ -834,7 +1007,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
               <button
                 onClick={backfillPhotos}
                 disabled={enriching}
-                className="rounded-full bg-paper/10 text-paper text-xs px-3 py-1 hover:bg-paper/20 transition disabled:opacity-50"
+                className="rounded-full bg-pub-ink/10 text-pub-ink text-xs px-3 py-1 hover:bg-pub-ink/20 transition disabled:opacity-50"
               >
                 {enriching ? "Backfilling…" : `📷 Backfill photos (${counts.photoless})`}
               </button>
@@ -842,14 +1015,14 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
             <button
               onClick={fixTransit}
               disabled={fixingTransit}
-              className="rounded-full bg-paper/10 text-paper text-xs px-3 py-1 hover:bg-paper/20 transition disabled:opacity-50"
+              className="rounded-full bg-pub-ink/10 text-pub-ink text-xs px-3 py-1 hover:bg-pub-ink/20 transition disabled:opacity-50"
             >
               {fixingTransit ? "Fixing…" : "🚇 Add train lines"}
             </button>
             <button
               onClick={backfillYearBuilt}
               disabled={backfillingYearBuilt}
-              className="rounded-full bg-paper/10 text-paper text-xs px-3 py-1 hover:bg-paper/20 transition disabled:opacity-50"
+              className="rounded-full bg-pub-ink/10 text-pub-ink text-xs px-3 py-1 hover:bg-pub-ink/20 transition disabled:opacity-50"
             >
               {backfillingYearBuilt ? "Backfilling…" : "🏗️ Backfill year built"}
             </button>
@@ -859,7 +1032,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
               <button
                 key={f}
                 onClick={() => setFilter(f)}
-                className={`rounded-full px-3 py-1 transition ${filter === f ? "bg-paper text-ink" : "bg-paper/10 text-paper hover:bg-paper/20"}`}
+                className={`rounded-full px-3 py-1 transition ${filter === f ? "bg-pub-ink text-pub-bg" : "bg-pub-ink/10 text-pub-ink hover:bg-pub-ink/20"}`}
               >
                 {f === "exr" ? `EXR (${counts.exr})` : f === "drafts" ? `Drafts (${counts.drafts})` : f[0].toUpperCase() + f.slice(1)}
               </button>
@@ -871,81 +1044,110 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search neighborhood or address…"
-          className="w-full rounded-full bg-paper/10 text-paper placeholder:text-faint px-4 py-2 text-sm focus:outline-none"
+          className="w-full rounded-full bg-pub-ink/10 text-pub-ink placeholder:text-pub-muted px-4 py-2 text-sm focus:outline-none"
         />
 
         {filtered.slice(0, 60).map((l) => {
           const viewUrl = l.listing_url || l.exr_listing_url;
-          const featurable = l.is_off_market && l.review_status === "ready";
+          const featurable = !l.removed_at && l.review_status === "ready" && (l.is_off_market || l.permission_received);
           return (
-          <div key={l.id} className="rounded-2xl bg-paper text-ink p-4 flex gap-3 items-center shadow-lg shadow-black/30">
+          <div key={l.id} className="rounded-2xl bg-pub-ink text-pub-bg p-4 flex gap-3 items-center shadow-lg shadow-pub-ink/10">
             {l.photos[0] ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={l.photos[0]} alt="" className="h-16 w-24 object-cover rounded-lg shrink-0" />
             ) : (
-              <div className="h-16 w-24 rounded-lg bg-mist shrink-0" />
+              <div className="h-16 w-24 rounded-lg bg-panel-soft shrink-0" />
             )}
             <div className="flex-1 min-w-0">
               <div className="font-semibold truncate">
                 {l.address ? l.address : l.neighborhood}
               </div>
-              <div className="text-xs text-muted truncate">
+              <div className="text-xs text-panel-2 truncate">
                 {l.neighborhood} · {formatBedsBaths(l.beds, l.baths)} · ${l.actual_rent.toLocaleString()}
                 {viewUrl && (
                   <>
                     {" · "}
-                    <a href={viewUrl} target="_blank" rel="noopener noreferrer" className="underline hover:text-ink">
+                    <a href={viewUrl} target="_blank" rel="noopener noreferrer" className="underline hover:text-pub-bg">
                       view ↗
                     </a>
                   </>
                 )}
               </div>
-              <div className="text-xs text-muted flex gap-2 flex-wrap mt-0.5">
+              <div className="text-xs text-panel-2 flex gap-2 flex-wrap mt-0.5">
                 <Tag>{l.source}</Tag>
                 <Tag tone={l.review_status === "ready" ? "green" : "amber"}>{l.review_status}</Tag>
                 <Tag>{l.status}</Tag>
                 <Tag tone={l.is_off_market ? "green" : "amber"}>{l.is_off_market ? "off-market" : "on-market"}</Tag>
+                <Tag>{l.listing_brokerage ?? "no brokerage"}</Tag>
+                {l.permission_received && <Tag tone="green">permission</Tag>}
+                {l.removed_at && <Tag tone="amber">taken down</Tag>}
+                {(l.needs_attention ?? []).map((f) => (
+                  <Tag key={f} tone="amber">{ATTENTION_LABEL[f] ?? f}</Tag>
+                ))}
                 <span>{l.photos.length} photo{l.photos.length === 1 ? "" : "s"}</span>
               </div>
             </div>
             <div className="flex flex-col gap-1.5 shrink-0 text-xs">
-              <button onClick={() => startEdit(l)} className="rounded-full border border-line px-3 py-1.5 font-medium">Edit</button>
-              {featurable ? (
+              <button onClick={() => startEdit(l)} className="rounded-full border border-panel-rule px-3 py-1.5 font-medium">Edit</button>
+              {l.removed_at ? null : featurable ? (
                 <>
-                  <button onClick={() => setAsToday(l.id)} className="rounded-full bg-ink text-paper px-3 py-1.5 font-medium">
+                  <button onClick={() => setAsToday(l.id)} className="rounded-full bg-pub-bg text-pub-ink px-3 py-1.5 font-medium">
                     {schedule.has_today ? "Replace today" : "Set as today"}
                   </button>
-                  <button onClick={() => patchListing(l.id, { review_status: "draft" })} className="rounded-full border border-line px-3 py-1.5">Unpublish</button>
+                  <button onClick={() => patchListing(l.id, { review_status: "draft" })} className="rounded-full border border-panel-rule px-3 py-1.5">Unpublish</button>
+                  <a href={`/api/admin/export/${l.id}`} target="_blank" rel="noopener noreferrer" className="rounded-full border border-panel-rule px-3 py-1.5 text-center">Post image</a>
                 </>
               ) : (
-                <button onClick={() => approve(l.id)} className="rounded-full bg-ledger-green/90 text-paper px-3 py-1.5 font-medium" style={{ backgroundColor: "var(--color-success)" }}>
+                <button onClick={() => approve(l)} className="rounded-full bg-pub-bg text-pub-ink px-3 py-1.5 font-medium">
                   Approve for game
                 </button>
               )}
-              <button onClick={() => remove(l.id)} className="rounded-full border border-line px-3 py-1.5 text-red-600">Delete</button>
+              {!l.removed_at && (
+                <button onClick={() => takedown(l)} className="rounded-full border border-gold px-3 py-1.5">Take down</button>
+              )}
+              <button onClick={() => remove(l.id)} className="rounded-full border border-panel-rule px-3 py-1.5 text-panel-2">Delete</button>
             </div>
           </div>
           );
         })}
         {filtered.length > 60 && (
-          <p className="text-center text-xs text-faint">
+          <p className="text-center text-xs text-pub-muted">
             Showing 60 of {filtered.length}. Use search to narrow it down.
           </p>
         )}
+      </section>
+
+      <section className="rounded-3xl bg-pub-ink text-pub-bg p-6 flex flex-col gap-3 shadow-2xl shadow-pub-ink/15">
+        <p className="eyebrow">Seed from Leasing OS (one-time)</p>
+        <p className="text-sm text-panel-2">
+          Run this read-only query in the Leasing OS SQL editor, download the result as CSV, and upload it here.
+          Rows land as drafts with the unit number stripped; Refill now vets and queues them.
+        </p>
+        <pre className="rounded-xl bg-panel-soft p-3 text-xs font-mono whitespace-pre-wrap select-all">{SEED_EXPORT_SQL}</pre>
+        <label className="self-start rounded-full bg-pub-bg text-pub-ink px-5 py-2 text-sm font-medium cursor-pointer">
+          {seedUploading ? "Importing…" : "Upload CSV or JSON"}
+          <input
+            type="file"
+            accept=".csv,.json,text/csv,application/json"
+            hidden
+            disabled={seedUploading}
+            onChange={(e) => uploadSeed(e.target.files?.[0] ?? null)}
+          />
+        </label>
       </section>
     </main>
   );
 }
 
 const inputClass =
-  "w-full rounded-xl border border-line px-3 py-2 text-sm focus:outline-none focus:border-ink bg-paper";
+  "w-full rounded-xl border border-panel-rule px-3 py-2 text-sm focus:outline-none focus:border-pub-bg bg-pub-ink";
 
 function Field({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-1">
       <span className="eyebrow">
         {label}
-        {required && <span className="text-red-500"> *</span>}
+        {required && <span className="text-gold"> *</span>}
       </span>
       {children}
     </label>
@@ -954,8 +1156,8 @@ function Field({ label, required, children }: { label: string; required?: boolea
 
 function Tag({ children, tone }: { children: React.ReactNode; tone?: "green" | "amber" }) {
   const cls =
-    tone === "green" ? "bg-success-bg text-success"
-    : tone === "amber" ? "bg-amber-100 text-amber-700"
-    : "bg-mist text-muted";
+    tone === "green" ? "bg-panel-soft text-pub-bg font-semibold"
+    : tone === "amber" ? "border border-gold text-pub-bg"
+    : "bg-panel-soft text-panel-2";
   return <span className={`rounded-full px-2 py-0.5 ${cls}`}>{children}</span>;
 }

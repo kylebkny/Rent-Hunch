@@ -30,15 +30,15 @@ export function BuildingFacade({ round }: BuildingFacadeProps) {
       <path
         d="M20 210 V50 L100 15 L180 50 V210 Z"
         fill="none"
-        stroke="var(--color-ink)"
+        stroke="var(--color-pub-bg)"
         strokeWidth="2.5"
         strokeLinejoin="round"
       />
-      <line x1="10" y1="210" x2="190" y2="210" stroke="var(--color-ink)" strokeWidth="2.5" />
+      <line x1="10" y1="210" x2="190" y2="210" stroke="var(--color-pub-bg)" strokeWidth="2.5" />
 
       {/* Brick texture — round 3 */}
       <g
-        stroke="var(--color-line)"
+        stroke="var(--color-panel-rule)"
         strokeWidth="1"
         opacity={showBrickAndStamp ? 1 : 0}
         style={{ transition: "opacity 500ms ease" }}
@@ -58,9 +58,9 @@ export function BuildingFacade({ round }: BuildingFacadeProps) {
             width="22"
             height="30"
             rx="1"
-            fill={showWindowLight ? "var(--color-success)" : "none"}
+            fill={showWindowLight ? "var(--color-gold)" : "none"}
             fillOpacity={showWindowLight ? 0.5 : 1}
-            stroke="var(--color-ink)"
+            stroke="var(--color-pub-bg)"
             strokeWidth="1.5"
             style={{ transition: "fill-opacity 500ms ease" }}
           />
@@ -68,7 +68,7 @@ export function BuildingFacade({ round }: BuildingFacadeProps) {
       </g>
 
       {/* Door */}
-      <rect x="88" y="180" width="24" height="30" fill="none" stroke="var(--color-ink)" strokeWidth="2" />
+      <rect x="88" y="180" width="24" height="30" fill="none" stroke="var(--color-pub-bg)" strokeWidth="2" />
 
       {/* Address-stamp accent — round 3 */}
       <g
@@ -76,12 +76,12 @@ export function BuildingFacade({ round }: BuildingFacadeProps) {
         style={{ transition: "opacity 500ms ease" }}
         transform="translate(150 192) rotate(-7)"
       >
-        <rect x="-19" y="-11" width="38" height="22" rx="3" fill="none" stroke="var(--color-ink)" strokeWidth="1.5" />
+        <rect x="-19" y="-11" width="38" height="22" rx="3" fill="none" stroke="var(--color-pub-bg)" strokeWidth="1.5" />
         <text
           x="0"
           y="4"
           textAnchor="middle"
-          fill="var(--color-ink)"
+          fill="var(--color-pub-bg)"
           fontSize="8.5"
           fontFamily="var(--font-mono)"
           letterSpacing="0.5"

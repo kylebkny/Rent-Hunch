@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-const COLORS = ["#16a34a", "#0f1420", "#ffffff", "#9ca3af", "#5c8a72"];
+const COLORS = ["#151513", "#9a5f24", "#f3f1ec", "#b9b5ab", "#6e6c66"];
 const PIECES = 44;
 
 interface Piece {

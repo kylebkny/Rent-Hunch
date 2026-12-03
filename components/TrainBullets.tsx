@@ -96,7 +96,7 @@ export function TrainBullets({ transit }: { transit: string }) {
       {lines.map((l) => (
         <Bullet key={l} line={l} />
       ))}
-      {rest && <span className="text-muted">{rest}</span>}
+      {rest && <span className="text-panel-2">{rest}</span>}
     </span>
   );
 }

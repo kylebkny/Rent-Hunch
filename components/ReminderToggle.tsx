@@ -40,11 +40,11 @@ export function ReminderToggle() {
       <button
         onClick={toggle}
         disabled={busy}
-        className="text-sm font-medium text-muted hover:text-ink transition disabled:opacity-50"
+        className="text-sm font-medium text-panel-2 hover:text-pub-bg transition disabled:opacity-50"
       >
         {on ? "🔔 Daily reminder on — tap to turn off" : "🔔 Remind me when the next one drops"}
       </button>
-      {note && <p className="text-xs text-faint mt-1">{note}</p>}
+      {note && <p className="text-xs text-panel-2 mt-1">{note}</p>}
     </div>
   );
 }
