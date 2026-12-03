@@ -2,6 +2,7 @@ import { ImageResponse } from "next/og";
 import { brandFonts, BRAND } from "@/lib/og-fonts";
 import { formatBaths } from "@/lib/listing-options";
 import { creditLine } from "@/lib/credit";
+import { isWildcard } from "@/lib/category";
 
 export const TEASER_W = 1080;
 export const TEASER_H = 1350;
@@ -18,6 +19,7 @@ export interface TeaserListing {
   amenities: string[] | null;
   photos: string[] | null;
   listing_brokerage: string | null;
+  category?: string | null;
 }
 
 /**
@@ -63,7 +65,7 @@ export async function teaserImage(l: TeaserListing, opts: { edition?: string | n
               borderRadius: 999,
             }}
           >
-            {edition ? `What's the Rent #${edition}` : "What's the Rent"}
+            {(isWildcard(l.category) ? "Wild card Wednesday" : "What's the Rent") + (edition ? ` #${edition}` : "")}
           </div>
         </div>
 

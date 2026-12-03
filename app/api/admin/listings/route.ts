@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { describeDbError } from "@/lib/db-error";
 import { lookupYearBuilt } from "@/lib/pluto";
 import { canonicalNeighborhood } from "@/lib/neighborhood-canon";
+import { isCategory } from "@/lib/category";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 
 interface ListingBody {
@@ -27,6 +28,7 @@ interface ListingBody {
   /** Leased / off the market. Defaults to true (manual entries are past rentals). */
   is_off_market?: boolean;
   source?: "manual" | "streeteasy";
+  category?: string;
 }
 
 export async function GET() {
@@ -112,6 +114,7 @@ export async function POST(request: Request) {
       listing_brokerage: body.listing_brokerage!.trim(),
       permission_received: body.permission_received === true,
       is_off_market: body.is_off_market !== false,
+      category: isCategory(body.category) ? body.category : "everyday",
       review_status: body.review_status ?? "ready",
       status: "active",
     })

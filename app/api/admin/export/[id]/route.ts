@@ -14,7 +14,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
   const admin = createAdminClient();
   const { data: l } = await admin
     .from("listings")
-    .select("neighborhood, city, beds, baths, transit, amenities, photos, listing_brokerage, removed_at")
+    .select("neighborhood, city, beds, baths, transit, amenities, photos, listing_brokerage, removed_at, category")
     .eq("id", id)
     .maybeSingle();
   if (!l) return new Response("Listing not found", { status: 404 });

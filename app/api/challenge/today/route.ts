@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient as createAuthClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getMaxFeaturedRent } from "@/lib/listings-pool";
+import { getSliderBasisRent } from "@/lib/listings-pool";
+import { isWildcard } from "@/lib/category";
 import { computeSliderMax } from "@/lib/guess-slider";
 import type { HintReveal, TodayChallengeResponse } from "@/lib/types";
 import { todayET } from "@/lib/dates";
@@ -26,7 +27,7 @@ export async function GET() {
     admin
       .from("daily_challenges")
       .select(
-        "id, edition, challenge_date, listings(neighborhood, city, beds, baths, sqft, amenities, transit, nearby, photos, listing_brokerage, removed_at)"
+        "id, edition, challenge_date, listings(neighborhood, city, beds, baths, sqft, amenities, transit, nearby, photos, listing_brokerage, removed_at, category)"
       )
       .eq("challenge_date", challengeDate)
       .maybeSingle();
@@ -72,7 +73,7 @@ export async function GET() {
       .eq("user_id", user.id)
       .eq("challenge_id", challenge.id)
       .maybeSingle(),
-    getMaxFeaturedRent(admin),
+    getSliderBasisRent(admin, listing.beds, listing.category),
   ]);
 
   const body: TodayChallengeResponse = {
@@ -107,6 +108,7 @@ export async function GET() {
     hint: (state?.hint as HintReveal | null) ?? null,
     credit: creditLine(listing.listing_brokerage),
     photos_removed: !!listing.removed_at,
+    wildcard: isWildcard(listing.category),
   };
 
   return NextResponse.json(body);

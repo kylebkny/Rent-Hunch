@@ -6,6 +6,8 @@ import {
   SLIDER_TRACK_STEPS,
   GUESS_STEP,
   computeSliderMax,
+  typicalCeiling,
+  effectiveSliderMax,
   positionToRent,
   rentToPosition,
 } from "./guess-slider";
@@ -80,4 +82,33 @@ test("positionToRent: clamps out-of-range positions", () => {
   const max = 20000;
   assert.equal(positionToRent(-50, min, max), min);
   assert.equal(positionToRent(SLIDER_TRACK_STEPS + 500, min, max), max);
+});
+
+test("typicalCeiling: one penthouse doesn't set the ceiling for everyone", () => {
+  const rows = [
+    ...Array.from({ length: 40 }, (_, i) => ({ beds: 1, actual_rent: 2500 + i * 50 })),
+    { beds: 1, actual_rent: 32000 },
+  ];
+  const c = typicalCeiling(rows, 1)!;
+  assert.ok(c < 5000, `p95 should ignore the outlier, got ${c}`);
+});
+
+test("typicalCeiling: thin bedroom count falls back to the whole pool", () => {
+  const rows = [
+    ...Array.from({ length: 30 }, () => ({ beds: 1, actual_rent: 3000 })),
+    { beds: 4, actual_rent: 9000 },
+  ];
+  assert.equal(typicalCeiling(rows, 4), 3000);
+  assert.equal(typicalCeiling([], 1), null);
+});
+
+test("effectiveSliderMax: widens only after 'too low' near the top", () => {
+  assert.equal(effectiveSliderMax(12000, []), 12000);
+  assert.equal(effectiveSliderMax(12000, [{ amount: 5000, direction: "low" }]), 12000);
+  assert.equal(effectiveSliderMax(12000, [{ amount: 3000, direction: "high" }]), 12000);
+  assert.equal(effectiveSliderMax(12000, [{ amount: 12000, direction: "low" }]), 30000);
+  assert.equal(
+    effectiveSliderMax(12000, [{ amount: 12000, direction: "low" }, { amount: 29000, direction: "low" }]),
+    72500
+  );
 });

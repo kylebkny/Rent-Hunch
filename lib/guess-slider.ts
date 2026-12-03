@@ -42,6 +42,37 @@ export function computeSliderMax(maxFeaturedRent: number | null | undefined): nu
   return Math.max(DEFAULT_SLIDER_MAX, padded);
 }
 
+const MIN_SAMPLE = 10;
+
+/** 95th-percentile rent for this bedroom count (whole pool if thin). */
+export function typicalCeiling(
+  rows: { actual_rent: number; beds: number }[],
+  beds: number | null
+): number | null {
+  const same = beds == null ? [] : rows.filter((r) => r.beds === beds);
+  const sample = (same.length >= MIN_SAMPLE ? same : rows)
+    .map((r) => Number(r.actual_rent))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .sort((a, b) => a - b);
+  if (sample.length === 0) return null;
+  return sample[Math.min(sample.length - 1, Math.floor(sample.length * 0.95))];
+}
+
+/**
+ * Widen the slider once the player has been told "too low" near the top,
+ * so a luxury listing never needs typing. Uses only the player's own
+ * guesses and the hints already shown, so it reveals nothing new.
+ */
+export function effectiveSliderMax(base: number, attempts: { amount: number; direction: string }[]): number {
+  let max = base;
+  for (const a of attempts) {
+    if (a.direction === "low" && a.amount >= max * 0.6) {
+      max = Math.max(max, roundToStep(a.amount * 2.5, CEILING_ROUNDING));
+    }
+  }
+  return max;
+}
+
 /** Slider track position (0..SLIDER_TRACK_STEPS) → dollar guess, log-scaled. */
 export function positionToRent(position: number, min: number, max: number): number {
   if (max <= min) return min;

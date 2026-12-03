@@ -62,6 +62,8 @@ export interface TodayChallengeResponse {
   credit: string | null;
   /** True when photos were removed at the owner's request (takedown). */
   photos_removed: boolean;
+  /** What's the Rent Wednesday: a luxury / oddity / unique-location round. */
+  wildcard: boolean;
 }
 
 /** Intermediate response after a non-final guess. */

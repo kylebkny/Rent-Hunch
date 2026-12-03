@@ -1,5 +1,5 @@
 /**
- * One-line "vibe" descriptors for Brooklyn neighborhoods, shown alongside
+ * One-line "vibe" descriptors for NYC neighborhoods, shown alongside
  * the neighborhood clue so players who don't know NYC can still gauge how
  * desirable (and therefore expensive) an area is likely to be.
  */
@@ -83,6 +83,60 @@ const NEIGHBORHOOD_VIBES: Record<string, string> = {
   "two bridges": "Waterfront, new towers meets old — mixed",
   "hudson yards": "Brand-new, glassy, luxury — very expensive",
   "roosevelt island": "Islet, quiet, tram — mid-range",
+  // South & east Brooklyn
+  gravesend: "Low-rise, Italian and Sephardic roots, near Coney Island",
+  midwood: "Leafy Victorian blocks, Brooklyn College — quiet and residential",
+  madison: "Detached houses near Marine Park — car-friendly, residential",
+  "ocean hill": "Brownstones by Broadway Junction — rising, still affordable",
+  "cypress hills": "Brooklyn–Queens border, cemeteries and row houses — affordable",
+  "greenwood heights": "Hilltop by Green-Wood Cemetery — quieter neighbor of the Slope",
+  "south slope": "Park Slope's laid-back southern end — bars, families, rising rents",
+
+  // Queens
+  astoria: "Greek roots, beer gardens, quick ride to Midtown — popular mid-range",
+  "long island city": "Glass towers on the East River, one stop from Manhattan — premium",
+  flushing: "Busy Asian food capital at the end of the 7",
+  "jackson heights": "Historic garden co-ops, South Asian and Latin American food hub",
+  "forest hills": "Tudor homes and tennis history — leafy and comfortable",
+  jamaica: "Major transit hub (LIRR, E, AirTrain) — affordable, changing fast",
+  bayside: "Suburban feel at the city's edge — houses, LIRR commuters",
+  sunnyside: "Brick garden apartments along the 7 — good value",
+  woodside: "Irish and Filipino roots, a 7-train and LIRR hub — mid-range",
+  corona: "Dense, Latin American, by Flushing Meadows — affordable",
+  elmhurst: "One of the most diverse places in the US — busy and affordable",
+  "rego park": "Mid-century apartment blocks, malls — steady mid-range",
+  maspeth: "Industrial edges and quiet row houses — off the subway map",
+  glendale: "Quiet, residential, bus-and-car territory",
+  "middle village": "Small-town feel by Juniper Valley Park",
+  "ozone park": "Two-family houses near the racetrack — affordable",
+  "richmond hill": "Victorian houses and Little Guyana — affordable",
+  "south ozone park": "Near JFK, houses and Caribbean flavor — affordable",
+  "springfield gardens": "Southeast Queens houses — far from Manhattan, low rents",
+
+  // Bronx
+  "south bronx": "Birthplace of hip-hop, fast-changing waterfront — still affordable",
+  "mott haven": "Bronx brownstones and new towers, one stop from Harlem — rising",
+  "port morris": "Waterfront warehouses turning into new rentals — up-and-coming",
+  melrose: "The Hub shopping district, new affordable development",
+  concourse: "Art Deco buildings on the Grand Concourse, near Yankee Stadium",
+  tremont: "Dense, working-class, near Crotona Park — affordable",
+  fordham: "Fordham University and Fordham Road shopping — busy and affordable",
+  belmont: "The Bronx's Little Italy on Arthur Avenue",
+  norwood: "Near the Botanical Garden and Montefiore — good value",
+  riverdale: "Hudson views, big co-ops, suburban feel — the Bronx's priciest",
+  pelham: "Quiet, residential northeast Bronx",
+  unionport: "Near Parkchester, low-rise and residential — affordable",
+
+  // Staten Island
+  "st. george": "Ferry terminal, harbor views, free ride to Manhattan",
+  stapleton: "Waterfront redevelopment one train stop from the ferry",
+  tompkinsville: "Right by the ferry — small, walkable, affordable",
+  "new brighton": "Hilly North Shore blocks with harbor views",
+  "west brighton": "North Shore residential, near the zoo",
+  "port richmond": "Historic North Shore main street — affordable",
+  "new dorp": "Suburban mid-island, a beach and a rail stop",
+  "great kills": "Harbor, parkland and houses — suburban",
+  tottenville: "The city's southern tip — feels like the suburbs",
 };
 
 export function describeNeighborhood(neighborhood: string): string | null {

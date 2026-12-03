@@ -26,3 +26,8 @@ test("share line without clue, studio, single guess", () => {
     /Ridgewood · Studio/
   );
 });
+
+test("wild card rounds say so in the share text", () => {
+  const t = buildShareText({ edition: 50, score: 700, bands: ["warm"], guessesUsed: 2, wildcard: true });
+  assert.ok(t.startsWith("What's the Rent #50 · Wild card Wednesday"), t);
+});
