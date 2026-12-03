@@ -6,6 +6,7 @@ import { describeDbError } from "@/lib/db-error";
 import { canonicalNeighborhood } from "@/lib/neighborhood-canon";
 import { isExrBrokerage } from "@/lib/credit";
 import { ATTENTION } from "@/lib/queue/run";
+import { isCategory } from "@/lib/category";
 
 interface PatchBody {
   neighborhood?: string;
@@ -30,13 +31,14 @@ interface PatchBody {
   permission_received?: boolean;
   /** Required to mark another broker's listing off-market (it leased). */
   confirm_leased?: boolean;
+  category?: string;
 }
 
 const ALLOWED_FIELDS: (keyof PatchBody)[] = [
   "neighborhood", "city", "beds", "baths", "sqft", "amenities",
   "transit", "nearby", "actual_rent", "photos", "listing_url",
   "address", "lat", "lng", "year_built", "review_status", "status", "is_off_market",
-  "listing_brokerage", "permission_received",
+  "listing_brokerage", "permission_received", "category",
 ];
 
 export async function PATCH(
@@ -66,6 +68,9 @@ export async function PATCH(
 
   if (typeof update.neighborhood === "string") {
     update.neighborhood = canonicalNeighborhood(update.neighborhood) ?? update.neighborhood.trim();
+  }
+  if (update.category !== undefined && !isCategory(update.category)) {
+    return NextResponse.json({ error: "Unknown category" }, { status: 400 });
   }
   if (update.listing_brokerage !== undefined) {
     const b = typeof update.listing_brokerage === "string" ? update.listing_brokerage.trim() : "";

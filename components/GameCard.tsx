@@ -49,6 +49,8 @@ interface GameCardProps {
   credit?: string | null;
   /** Photos were taken down at the owner's request. */
   photosRemoved?: boolean;
+  /** Shown above the card, e.g. "Wild card Wednesday". */
+  badge?: string | null;
 }
 
 // Warmer reads heavier; colder fades. No traffic-light colors.
@@ -71,6 +73,7 @@ export function GameCard({
   usingHint,
   credit,
   photosRemoved,
+  badge,
 }: GameCardProps) {
   const [guess, setGuess] = useState(2500);
   const guessesLeft = MAX_GUESSES - attempts.length;
@@ -99,6 +102,11 @@ export function GameCard({
 
   return (
     <div className="w-full max-w-md mx-auto flex flex-col gap-5 rounded-3xl bg-pub-ink text-pub-bg p-6 shadow-2xl shadow-pub-ink/15">
+      {badge && (
+        <p className="self-start rounded-full border border-gold px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em]">
+          {badge}
+        </p>
+      )}
       <div className="flex items-center justify-between">
         <p className="eyebrow">Clue {round + 1} of {MAX_GUESSES}</p>
         <div className="flex gap-1" aria-label={`${guessesLeft} guesses left`}>

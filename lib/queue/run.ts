@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, todayET } from "@/lib/dates";
 import { rehostForQueue } from "@/lib/queue/photos";
 import { sendAlertEmail } from "@/lib/alerts";
+import { isWildcard, isWildcardDay } from "@/lib/category";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import {
   ALERT_BELOW_DAYS,
@@ -143,11 +144,18 @@ export async function loadCandidates(
   const data = await fetchAll<ListingRow & { photos: string[] }>((from, to) =>
     admin
       .from("featurable_listings")
-      .select("id, neighborhood, beds, actual_rent, building_key, created_at, photos, needs_attention")
+      .select("id, neighborhood, beds, actual_rent, building_key, created_at, photos, needs_attention, category")
       .order("id")
       .range(from, to)
   );
+  // A listing already holding a future date stays status=active until its
+  // day comes; without this it could be scheduled twice.
+  const scheduled = await fetchAll<{ listing_id: string }>((from, to) =>
+    admin.from("scheduled_challenges").select("listing_id").order("listing_id").range(from, to)
+  );
+  const taken = new Set(scheduled.map((r) => r.listing_id));
   return data
+    .filter((r) => !taken.has(r.id))
     .filter((r) => !(r.needs_attention ?? []).includes(ATTENTION.photoUnreachable))
     .map((r) => ({
       id: r.id,
@@ -156,6 +164,7 @@ export async function loadCandidates(
       actual_rent: r.actual_rent,
       building_key: r.building_key,
       created_at: r.created_at,
+      category: (r as { category?: string | null }).category ?? "everyday",
       photos: Array.isArray(r.photos) ? r.photos : [],
     }))
     .filter((r) => r.photos.length >= minPhotos);
@@ -235,12 +244,17 @@ export interface QueueHealth {
   days_queued: number;
   featurable: number;
   attention: Record<string, number>;
+  /** Wild cards (luxury / oddity / location) ready to queue. */
+  wildcards_ready: number;
+  /** Wednesdays in the next ALERT_BELOW_DAYS days running an everyday listing. */
+  wednesdays_without_wildcard: string[];
 }
 
 export async function queueHealth(admin: Admin, today = todayET()): Promise<QueueHealth> {
-  const { taken } = await loadPlaced(admin, today);
-  const [{ count }, flagged] = await Promise.all([
-    admin.from("featurable_listings").select("id", { count: "exact", head: true }),
+  const horizon = addDays(today, ALERT_BELOW_DAYS);
+  const [{ taken }, pool, flagged, upcoming] = await Promise.all([
+    loadPlaced(admin, today),
+    loadCandidates(admin),
     fetchAll<{ needs_attention: string[] | null }>((from, to) =>
       admin
         .from("listings")
@@ -251,12 +265,33 @@ export async function queueHealth(admin: Admin, today = todayET()): Promise<Queu
         .order("id")
         .range(from, to)
     ),
+    Promise.all([
+      admin.from("daily_challenges").select("challenge_date, listings(category)").gte("challenge_date", today).lte("challenge_date", horizon),
+      admin.from("scheduled_challenges").select("challenge_date, listings(category)").gte("challenge_date", today).lte("challenge_date", horizon),
+    ]),
   ]);
   const attention: Record<string, number> = {};
-  for (const r of flagged ?? []) {
-    for (const f of (r.needs_attention as string[]) ?? []) attention[f] = (attention[f] ?? 0) + 1;
+  for (const r of flagged) {
+    for (const f of r.needs_attention ?? []) attention[f] = (attention[f] ?? 0) + 1;
   }
-  return { today, days_queued: daysQueued(today, taken, addDays), featurable: count ?? 0, attention };
+  const wednesdays_without_wildcard: string[] = [];
+  for (const { data } of upcoming) {
+    for (const row of data ?? []) {
+      const l = one(row.listings as unknown as { category: string | null } | { category: string | null }[]);
+      if (isWildcardDay(row.challenge_date) && !isWildcard(l?.category)) {
+        wednesdays_without_wildcard.push(row.challenge_date);
+      }
+    }
+  }
+  return {
+    today,
+    days_queued: daysQueued(today, taken, addDays),
+    // Unscheduled listings the queue could still use (5+ photos).
+    featurable: pool.length,
+    attention,
+    wildcards_ready: pool.filter((c) => isWildcard(c.category)).length,
+    wednesdays_without_wildcard: wednesdays_without_wildcard.sort(),
+  };
 }
 
 export interface RefillResult extends QueueHealth {
@@ -301,7 +336,7 @@ export async function refillQueue(
 
   const health = await queueHealth(admin, today);
   let alerted = false;
-  if (health.days_queued < ALERT_BELOW_DAYS) {
+  if (health.days_queued < ALERT_BELOW_DAYS || health.wednesdays_without_wildcard.length > 0) {
     alerted = await alertLowQueue(admin, health);
   }
   return { ...health, filled, vetted, alerted, stopped_early: stoppedEarly };
@@ -317,12 +352,21 @@ async function alertLowQueue(admin: Admin, h: QueueHealth): Promise<boolean> {
   const attention = Object.entries(h.attention)
     .map(([k, v]) => `  ${k.replace(/_/g, " ")}: ${v}`)
     .join("\n");
+  const low = h.days_queued < ALERT_BELOW_DAYS;
+  const wed = h.wednesdays_without_wildcard;
   const sent = await sendAlertEmail(
-    `What's the Rent: ${h.days_queued} days of rounds left`,
+    low
+      ? `What's the Rent: ${h.days_queued} days of rounds left`
+      : `What's the Rent: no wild card for ${wed.join(", ")}`,
     [
-      `Only ${h.days_queued} consecutive days of rounds are queued (alert threshold: ${ALERT_BELOW_DAYS}).`,
+      low
+        ? `Only ${h.days_queued} consecutive days of rounds are queued (alert threshold: ${ALERT_BELOW_DAYS}).`
+        : `The queue is healthy (${h.days_queued} days).`,
+      wed.length > 0
+        ? `Wednesday ${wed.join(", ")} will run an everyday listing: no wild card (luxury / oddity / unique location) was ready. Tag one in the admin, then remove that date's round and Refill now.`
+        : ``,
       ``,
-      `Listings ready to queue: ${h.featurable}`,
+      `Listings ready to queue: ${h.featurable} (wild cards: ${h.wildcards_ready})`,
       attention ? `Listings held back:\n${attention}` : `No listings are held back.`,
       ``,
       `The queue refills itself daily from leased EXR listings. To add more now:`,

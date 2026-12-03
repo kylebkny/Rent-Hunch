@@ -47,6 +47,8 @@ export async function GET() {
     runway_days: runwayDays,
     days_queued: health.days_queued,
     attention: health.attention,
+    wildcards_ready: health.wildcards_ready,
+    wednesdays_without_wildcard: health.wednesdays_without_wildcard,
     // Today's featured listing, so the admin can jump straight to editing
     // it (e.g. to fix a missing geocode) without hunting through the list.
     today_listing: todayChallenge

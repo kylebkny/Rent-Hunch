@@ -108,7 +108,7 @@ server via the final `/api/guess` (and freeplay) response.
 | `game_state` | In-progress `current_round` + `guesses[]` + `hint` (hint-token reveal, once spent) — for resume. |
 | `profiles` | `display_name`, `streak_count`, `longest_streak`, `total_score`. |
 
-Migrations live in `supabase/migrations/` (`0001` … `0012`). The
+Migrations live in `supabase/migrations/` (`0001` … `0013`). The
 consolidated, idempotent schema is in **`SETUP.md`**. Migrations are applied
 by hand in the Supabase SQL editor — **if something won't save, check the
 latest migration was actually run** (that was the cause once already:
@@ -126,6 +126,12 @@ database, not just the UI:
   listing without `permission_received` (19 NYCRR 175.25), or at a
   removed listing.
 - `queue_alerts` — one low-queue email per day.
+
+**`0013`** adds `listings.category` (`everyday` | `luxury` | `oddity` |
+`location`). **What's the Rent Wednesday:** wild cards (anything not
+everyday) only run on Wednesdays; Wednesday falls back to an everyday
+listing when none is ready, and the alert email names that date. The
+automatic queue only uses listings with **5+ photos** (`MIN_QUEUE_PHOTOS`).
 
 ---
 

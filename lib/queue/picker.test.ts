@@ -96,3 +96,22 @@ test("MIN_QUEUE_PHOTOS is 5", async () => {
   const { MIN_QUEUE_PHOTOS } = await import("./picker");
   assert.equal(MIN_QUEUE_PHOTOS, 5);
 });
+
+test("wild cards run on Wednesdays only, everyday is the Wednesday fallback", () => {
+  const pool: Candidate[] = [];
+  for (const h of ["Bushwick", "Astoria", "Mott Haven", "Chelsea"]) for (let i = 0; i < 10; i++) pool.push(cand(h));
+  for (let i = 0; i < 3; i++) pool.push(cand("Tribeca", { category: "luxury" }));
+  // 2026-12-07 (Mon) .. 2026-12-27: Wednesdays are 9th, 16th, 23rd.
+  const plan = planQueue(dates("2026-12-07", 21), pool, []);
+  const wild = plan.filter((p) => p.listing.category === "luxury").map((p) => p.date);
+  assert.deepEqual(wild, ["2026-12-09", "2026-12-16", "2026-12-23"]);
+
+  // Out of wild cards: the next Wednesday still gets a round.
+  const next = planQueue(["2026-12-30"], pool.filter((c) => c.category !== "luxury"), []);
+  assert.equal(next.length, 1);
+});
+
+test("wild cards are never spent on ordinary days", () => {
+  const pool = [cand("Tribeca", { category: "oddity" })];
+  assert.equal(pickForDate("2026-12-08", pool, []), null); // Tuesday
+});

@@ -6,6 +6,7 @@ import { MAX_POSSIBLE_SCORE, isWin } from "@/lib/scoring";
 import { WarmthMeter } from "@/components/WarmthMeter";
 import { PHOTO_REMOVED_NOTE } from "@/lib/credit";
 import { shareResult } from "@/lib/share";
+import { WILDCARD_LABEL } from "@/lib/category";
 import { SITE_NAME } from "@/lib/brand";
 import { sfx } from "@/lib/sound";
 import { buzz } from "@/lib/haptics";
@@ -68,6 +69,7 @@ export function RevealScreen({
       guessesUsed: reveal.guesses_used,
       neighborhood: today.clues.neighborhood,
       beds: today.clues.beds,
+      wildcard: today.wildcard,
     });
     if (result === "copied") setShareStatus("Result copied. Paste it anywhere.");
     if (result === "downloaded") setShareStatus("Saved image — share it from your photos.");
@@ -80,7 +82,10 @@ export function RevealScreen({
   return (
     <div className="w-full max-w-md mx-auto flex flex-col gap-5 rounded-3xl bg-pub-ink text-pub-bg p-6 shadow-2xl shadow-pub-ink/15">
       {celebrate && <Confetti />}
-      <p className="eyebrow text-center">{SITE_NAME} #{edition}</p>
+      <p className="eyebrow text-center">
+        {SITE_NAME} #{edition}
+        {today.wildcard ? ` · ${WILDCARD_LABEL}` : ""}
+      </p>
 
       {today.photos_removed && (
         <p className="text-center text-xs text-panel-2">{PHOTO_REMOVED_NOTE}</p>

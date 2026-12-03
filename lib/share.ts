@@ -9,6 +9,8 @@ export interface ShareData {
   /** Round-0 clues (already public in the game); never the rent. */
   neighborhood?: string;
   beds?: number;
+  /** What's the Rent Wednesday round. */
+  wildcard?: boolean;
 }
 
 // Warmer = taller block. Monochrome on purpose: no traffic-light colors.
@@ -42,11 +44,11 @@ function beds(n: number): string {
  *   ▂▄▆█ 912/1000 in 4 guesses
  *   game.resios.co
  */
-export function buildShareText({ edition, score, bands, guessesUsed, neighborhood, beds: b }: ShareData): string {
+export function buildShareText({ edition, score, bands, guessesUsed, neighborhood, beds: b, wildcard }: ShareData): string {
   const trail = (bands.length ? bands : (["cold"] as WarmthBand[])).map((x) => BLOCK[x]).join("");
   const g = guessesUsed === 1 ? "1 guess" : `${guessesUsed} guesses`;
   const clue = neighborhood ? `${neighborhood}${b != null ? ` · ${beds(b)}` : ""}` : null;
-  return [`${SITE_NAME} #${edition}`, clue, `${trail} ${score}/${MAX_POSSIBLE_SCORE} in ${g}`, "game.resios.co"]
+  return [`${SITE_NAME} #${edition}${wildcard ? " · Wild card Wednesday" : ""}`, clue, `${trail} ${score}/${MAX_POSSIBLE_SCORE} in ${g}`, "game.resios.co"]
     .filter(Boolean)
     .join("\n");
 }
@@ -118,7 +120,7 @@ export async function renderResultCard(data: ShareData): Promise<Blob | null> {
 
   ctx.fillStyle = MUTED;
   ctx.font = `600 30px ${sans}`;
-  ctx.fillText(`DAILY NYC RENT GAME · #${data.edition}`, size / 2, 120);
+  ctx.fillText(`${data.wildcard ? "WILD CARD WEDNESDAY" : "DAILY NYC RENT GAME"} · #${data.edition}`, size / 2, 120);
   ctx.fillStyle = INK;
   ctx.font = `400 92px ${serif}`;
   ctx.fillText(SITE_NAME, size / 2, 215);

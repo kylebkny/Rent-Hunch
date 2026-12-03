@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/browser";
+import { WILDCARD_LABEL } from "@/lib/category";
 import { GameCard } from "@/components/GameCard";
 import { RevealScreen } from "@/components/RevealScreen";
 import { SITE_NAME } from "@/lib/brand";
@@ -198,6 +199,7 @@ export function RentHunchGame() {
         usingHint={usingHint}
         credit={today.credit}
         photosRemoved={today.photos_removed}
+        badge={today.wildcard ? WILDCARD_LABEL : null}
       />
     );
   }

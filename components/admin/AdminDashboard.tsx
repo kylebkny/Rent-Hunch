@@ -19,6 +19,7 @@ import {
 import { resolveNeighborhood } from "@/lib/neighborhood-canon";
 import { isExrBrokerage } from "@/lib/credit";
 import { SEED_EXPORT_SQL } from "@/lib/seed";
+import { CATEGORIES, CATEGORY_LABEL, isWildcard, type Category } from "@/lib/category";
 
 interface Listing {
   id: string;
@@ -47,6 +48,7 @@ interface Listing {
   removed_at: string | null;
   removal_reason: string | null;
   needs_attention: string[] | null;
+  category: Category | null;
 }
 
 const ATTENTION_LABEL: Record<string, string> = {
@@ -57,7 +59,7 @@ const ATTENTION_LABEL: Record<string, string> = {
   few_photos: "under 5 photos",
 };
 
-type Filter = "all" | "exr" | "manual" | "drafts" | "ready";
+type Filter = "all" | "exr" | "manual" | "drafts" | "ready" | "wild";
 
 const EMPTY_FORM = {
   neighborhood: "",
@@ -107,6 +109,8 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
     runway_days?: number;
     days_queued?: number;
     attention?: Record<string, number>;
+    wildcards_ready?: number;
+    wednesdays_without_wildcard?: string[];
     today_listing?: { listing_id: string; label: string } | null;
     scheduled: { challenge_date: string; listing_id: string; label: string }[];
   }>({ has_today: false, scheduled: [] });
@@ -129,6 +133,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
   const [message, setMessage] = useState<string | null>(null);
   const [permission, setPermission] = useState(false);
   const [offMarket, setOffMarket] = useState(true);
+  const [category, setCategory] = useState<Category>("everyday");
   const [importSource, setImportSource] = useState<"manual" | "streeteasy">("manual");
   const [seedUploading, setSeedUploading] = useState(false);
 
@@ -152,6 +157,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
       : filter === "manual" ? listings.filter((l) => l.source === "manual")
       : filter === "drafts" ? listings.filter((l) => l.review_status === "draft")
       : filter === "ready" ? listings.filter((l) => l.review_status === "ready")
+      : filter === "wild" ? listings.filter((l) => isWildcard(l.category))
       : listings;
     const q = search.trim().toLowerCase();
     if (!q) return byFilter;
@@ -205,6 +211,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
     setShowPaste(false);
     setPermission(false);
     setOffMarket(true);
+    setCategory("everyday");
     setImportSource("manual");
   }
 
@@ -337,6 +344,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
     });
     setPermission(l.permission_received);
     setOffMarket(l.is_off_market);
+    setCategory(l.category ?? "everyday");
     setImportSource(l.source === "streeteasy" ? "streeteasy" : "manual");
     setAmenities(l.amenities ?? []);
     setPhotos(l.photos ?? []);
@@ -392,6 +400,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
       lng: geo.lng,
       listing_brokerage: form.listing_brokerage,
       permission_received: permission,
+      category,
       ...(editingId ? {} : { is_off_market: offMarket, source: importSource }),
     };
     if (!form.listing_brokerage.trim()) {
@@ -694,6 +703,14 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
             </span>
           )}
         </div>
+        <p className="text-xs text-panel-2">
+          Wild cards ready: {schedule.wildcards_ready ?? 0}
+          {(schedule.wednesdays_without_wildcard ?? []).length > 0 && (
+            <span className="text-pub-bg font-semibold">
+              {" "}· no wild card for {(schedule.wednesdays_without_wildcard ?? []).join(", ")}
+            </span>
+          )}
+        </p>
         {schedule.attention && Object.keys(schedule.attention).length > 0 && (
           <p className="text-xs text-panel-2">
             Held back:{" "}
@@ -911,6 +928,14 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
           <input value={form.listing_url} onChange={(e) => setField("listing_url", e.target.value)} placeholder="https://…" className={inputClass} />
         </Field>
 
+        <Field label="Category (wild cards run on Wednesdays)">
+          <select value={category} onChange={(e) => setCategory(e.target.value as Category)} className={inputClass}>
+            {CATEGORIES.map((c) => (
+              <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>
+            ))}
+          </select>
+        </Field>
+
         <div className="rounded-2xl bg-panel-soft p-4 flex flex-col gap-3">
           <span className="eyebrow">Listing credit &amp; permission</span>
           <Field label="Listing brokerage" required>
@@ -1031,13 +1056,13 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
             </button>
           </div>
           <div className="flex gap-1 text-xs">
-            {(["all", "exr", "manual", "drafts", "ready"] as Filter[]).map((f) => (
+            {(["all", "exr", "manual", "drafts", "ready", "wild"] as Filter[]).map((f) => (
               <button
                 key={f}
                 onClick={() => setFilter(f)}
                 className={`rounded-full px-3 py-1 transition ${filter === f ? "bg-pub-ink text-pub-bg" : "bg-pub-ink/10 text-pub-ink hover:bg-pub-ink/20"}`}
               >
-                {f === "exr" ? `EXR (${counts.exr})` : f === "drafts" ? `Drafts (${counts.drafts})` : f[0].toUpperCase() + f.slice(1)}
+                {f === "exr" ? `EXR (${counts.exr})` : f === "drafts" ? `Drafts (${counts.drafts})` : f === "wild" ? "Wild cards" : f[0].toUpperCase() + f.slice(1)}
               </button>
             ))}
           </div>
@@ -1082,6 +1107,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
                 <Tag>{l.status}</Tag>
                 <Tag tone={l.is_off_market ? "green" : "amber"}>{l.is_off_market ? "off-market" : "on-market"}</Tag>
                 <Tag>{l.listing_brokerage ?? "no brokerage"}</Tag>
+                {isWildcard(l.category) && <Tag tone="green">{CATEGORY_LABEL[l.category!]}</Tag>}
                 {l.permission_received && <Tag tone="green">permission</Tag>}
                 {l.removed_at && <Tag tone="amber">taken down</Tag>}
                 {(l.needs_attention ?? []).map((f) => (

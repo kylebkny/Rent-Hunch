@@ -6,10 +6,13 @@
  *  - borough mix across all five boroughs (TARGET_MIX), and no neighborhood
  *    hogging the window,
  *  - no building repeated within BUILDING_COOLDOWN_DAYS,
- *  - beds and rent band varied day to day.
+ *  - beds and rent band varied day to day,
+ *  - wild cards (luxury / oddity / unique location) only on Wednesdays, with
+ *    an everyday listing as the Wednesday fallback.
  */
 import { canonicalNeighborhood, boroughOf } from "@/lib/neighborhood-canon";
 import { daysBetween } from "@/lib/dates";
+import { isWildcard, isWildcardDay } from "@/lib/category";
 
 export const QUEUE_TARGET_DAYS = 30;
 export const ALERT_BELOW_DAYS = 14;
@@ -40,6 +43,16 @@ export interface Candidate {
   building_key: string | null;
   /** ISO timestamp; older first breaks ties so nothing waits forever. */
   created_at: string;
+  /** Migration 0013; missing means everyday. */
+  category?: string | null;
+}
+
+/** Listings allowed on `date`: wild cards on Wednesdays, everyday otherwise. */
+export function eligibleFor<T extends Candidate>(date: string, candidates: T[]): T[] {
+  const wildDay = isWildcardDay(date);
+  const matching = candidates.filter((c) => isWildcard(c.category) === wildDay);
+  if (matching.length > 0 || !wildDay) return matching;
+  return candidates.filter((c) => !isWildcard(c.category)); // no wild card ready
 }
 
 /** A round already live or scheduled (inside the look-back/ahead window). */
@@ -109,7 +122,7 @@ export function pickForDate(
     .sort((a, b) => (a.date < b.date ? 1 : -1))[0];
 
   let best: { c: Candidate; score: number } | null = null;
-  for (const c of candidates) {
+  for (const c of eligibleFor(date, candidates)) {
     if (buildingBlocked(c, date, placed)) continue;
     const bucket = mixBucket(c.neighborhood);
     // How far this bucket is below its target share if we pick c.
