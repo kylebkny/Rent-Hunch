@@ -6,6 +6,7 @@ import { canonicalNeighborhood } from "@/lib/neighborhood-canon";
 import { todayET } from "@/lib/dates";
 import { lookupYearBuilt } from "@/lib/pluto";
 import { mapWithConcurrency } from "@/lib/concurrency";
+import { fetchAll, chunks } from "@/lib/supabase/fetch-all";
 
 // PLUTO lookups run per newly-discovered listing during a sync — bound how
 // many are in flight at once rather than firing the whole batch together.
@@ -93,10 +94,17 @@ export async function ingestScrapedListings(
   // detection (a listing is only "gone" when absent from the whole site).
   const seen = new Set(seenUrls);
 
-  const { data: existingRows } = await admin
-    .from("listings")
-    .select("id, exr_listing_url, status, removed_at")
-    .in("source", ["exr", "exr_archive"]);
+  // Must see EVERY known row: a capped read here is what used to re-insert
+  // the same unit on each sync once the table passed 1,000 EXR rows.
+  const existingRows = await fetchAll<{ id: string; exr_listing_url: string | null; status: string; removed_at: string | null }>(
+    (from, to) =>
+      admin
+        .from("listings")
+        .select("id, exr_listing_url, status, removed_at")
+        .in("source", ["exr", "exr_archive"])
+        .order("id")
+        .range(from, to)
+  );
 
   const existing = new Map<string, { id: string; status: string; removed: boolean }>();
   for (const row of existingRows ?? []) {
@@ -106,11 +114,14 @@ export async function ingestScrapedListings(
   }
 
   const toInsert: ReturnType<typeof toInsertRow>[] = [];
+  const queued = new Set<string>();
   let updated = 0;
 
   for (const raw of usable) {
     const found = existing.get(raw.exr_listing_url);
     if (!found) {
+      if (queued.has(raw.exr_listing_url)) continue; // same unit twice in one scrape
+      queued.add(raw.exr_listing_url);
       toInsert.push(toInsertRow(raw));
     } else if (found.status !== "used" && !found.removed) {
       // (A taken-down unit is never refreshed: no photos come back.)
@@ -134,14 +145,23 @@ export async function ingestScrapedListings(
 
   let inserted = 0;
   if (toInsert.length > 0) {
-    const { data, error } = await admin.from("listings").insert(toInsert).select("id");
-    if (!error && data) inserted = data.length;
+    // Belt and braces: the unique index on exr_listing_url (0012) makes a
+    // duplicate impossible; ignoreDuplicates keeps one stray from failing
+    // the whole batch.
+    for (const batch of chunks(toInsert, 200)) {
+      const { data, error } = await admin
+        .from("listings")
+        .upsert(batch, { onConflict: "exr_listing_url", ignoreDuplicates: true })
+        .select("id");
+      if (error) console.error("[exr/ingest] insert failed", error);
+      else inserted += data?.length ?? 0;
+    }
   }
 
   // Absence => off-market. Any previously-seen EXR listing not present
   // ANYWHERE on the site this run (and not already used) has left the site:
   // mark it off-market/featurable.
-  const absentIds = (existingRows ?? [])
+  const absentIds = existingRows
     .filter(
       (row) =>
         row.exr_listing_url && !seen.has(row.exr_listing_url) && row.status !== "used" && !row.removed_at
@@ -149,15 +169,15 @@ export async function ingestScrapedListings(
     .map((row) => row.id);
 
   let markedOffMarket = 0;
-  if (absentIds.length > 0) {
+  for (const ids of chunks(absentIds)) {
     const { data } = await admin
       .from("listings")
       // The day we noticed it leave the site is our best "leased" date.
       .update({ is_off_market: true, leased_at: todayET() })
-      .in("id", absentIds)
+      .in("id", ids)
       .eq("is_off_market", false)
       .select("id");
-    markedOffMarket = data?.length ?? 0;
+    markedOffMarket += data?.length ?? 0;
   }
 
   return { scraped: scraped.length, inserted, updated, markedOffMarket, skipped };

@@ -3,6 +3,7 @@ import { isAdmin } from "@/lib/admin-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { describeDbError } from "@/lib/db-error";
 import { parseSeed } from "@/lib/seed";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 
 export const maxDuration = 60;
 
@@ -40,17 +41,19 @@ export async function POST(request: Request) {
   }
 
   const admin = createAdminClient();
-  const { data: known } = await admin
-    .from("listings")
-    .select("exr_listing_url")
-    .not("exr_listing_url", "is", null);
-  const knownUrls = new Set((known ?? []).map((r) => r.exr_listing_url as string));
+  const known = await fetchAll<{ exr_listing_url: string }>((from, to) =>
+    admin.from("listings").select("exr_listing_url").not("exr_listing_url", "is", null).order("id").range(from, to)
+  );
+  const knownUrls = new Set(known.map((r) => r.exr_listing_url));
   const fresh = parsed.rows.filter((r) => !knownUrls.has(r.exr_listing_url));
   const alreadyHad = parsed.rows.length - fresh.length;
 
   let inserted = 0;
   for (let i = 0; i < fresh.length; i += 200) {
-    const { data, error } = await admin.from("listings").insert(fresh.slice(i, i + 200)).select("id");
+    const { data, error } = await admin
+      .from("listings")
+      .upsert(fresh.slice(i, i + 200), { onConflict: "exr_listing_url", ignoreDuplicates: true })
+      .select("id");
     if (error) {
       console.error("[admin/import-seed] insert failed", error);
       return NextResponse.json(

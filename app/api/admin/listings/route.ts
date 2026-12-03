@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { describeDbError } from "@/lib/db-error";
 import { lookupYearBuilt } from "@/lib/pluto";
 import { canonicalNeighborhood } from "@/lib/neighborhood-canon";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 
 interface ListingBody {
   neighborhood?: string;
@@ -33,15 +34,20 @@ export async function GET() {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("listings")
-    .select("*")
-    .order("created_at", { ascending: false });
-
-  if (error) {
+  let data: unknown[];
+  try {
+    data = await fetchAll<unknown>((from, to) =>
+      admin
+        .from("listings")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to)
+    );
+  } catch (error) {
     console.error("[admin/listings] load failed", error);
     return NextResponse.json(
-      { error: describeDbError(error, "Could not load listings") },
+      { error: describeDbError(error as Parameters<typeof describeDbError>[0], "Could not load listings") },
       { status: 500 }
     );
   }

@@ -3,6 +3,7 @@ import { isAdmin } from "@/lib/admin-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { repairTransitClue } from "@/lib/subway-lines";
 import { deriveTransit } from "@/lib/transit";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 
 /**
  * Backfill train lines onto clues saved before the station index existed.
@@ -16,10 +17,12 @@ export async function POST() {
   }
 
   const admin = createAdminClient();
-  const { data: listings, error } = await admin
-    .from("listings")
-    .select("id, neighborhood, transit");
-  if (error) {
+  let listings: { id: string; neighborhood: string | null; transit: string | null }[];
+  try {
+    listings = await fetchAll((from, to) =>
+      admin.from("listings").select("id, neighborhood, transit").order("id").range(from, to)
+    );
+  } catch {
     return NextResponse.json({ error: "Could not read listings" }, { status: 500 });
   }
 

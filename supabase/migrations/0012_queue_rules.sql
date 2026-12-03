@@ -1,10 +1,11 @@
 -- Automatic round queue + listing rules (approved 2026-12-03).
 --
--- Run step 0 first (read-only); it must return no rows or the unique index in
--- step 4 fails. Then run the transaction. Step 8 lists manual rows that need a
--- brokerage label before they can be queued.
+-- Step 0 (read-only) reports duplicate EXR URLs. They come from the EXR sync
+-- reading only the first 1,000 known rows (PostgREST's silent row cap) and
+-- re-inserting the rest each run; fixed in code. Step 3b removes them inside
+-- the transaction. Step 8 lists manual rows that need a brokerage label.
 
--- 0. Pre-check: duplicate EXR URLs would block the unique index.
+-- 0. Report: duplicate EXR URLs (cleaned up by step 3b).
 select exr_listing_url, count(*) from listings
 where exr_listing_url is not null group by 1 having count(*) > 1;
 
@@ -39,9 +40,40 @@ alter table listings add constraint listings_source_check
 update listings set listing_brokerage = 'EXR'
 where source = 'exr' and listing_brokerage is null;
 
--- 4. Dedupe and lookup indexes.
+-- 3b. Collapse duplicate EXR rows to one per URL. Keeper, in order: was
+--     ever a daily round, is scheduled, is approved, has the most photos,
+--     oldest. Extra copies that a round points at keep their row (history)
+--     but lose the URL; all other extra copies are deleted.
+create temp table exr_dupes on commit drop as
+select id,
+       exists (select 1 from daily_challenges d where d.listing_id = r.id)
+         or exists (select 1 from scheduled_challenges s where s.listing_id = r.id) as referenced
+from (
+  select l.id,
+         row_number() over (
+           partition by l.exr_listing_url
+           order by
+             exists (select 1 from daily_challenges d where d.listing_id = l.id) desc,
+             exists (select 1 from scheduled_challenges s where s.listing_id = l.id) desc,
+             (l.review_status = 'ready') desc,
+             jsonb_array_length(coalesce(l.photos, '[]'::jsonb)) desc,
+             l.created_at asc,
+             l.id asc
+         ) as rn
+  from listings l
+  where l.exr_listing_url is not null
+) r
+where r.rn > 1;
+
+update listings set exr_listing_url = null
+where id in (select id from exr_dupes where referenced);
+delete from listings
+where id in (select id from exr_dupes where not referenced);
+
+-- 4. Dedupe and lookup indexes. Full (not partial) unique index so inserts
+--    can use ON CONFLICT (exr_listing_url); NULLs never collide.
 create unique index if not exists listings_exr_url_key
-  on listings (exr_listing_url) where exr_listing_url is not null;
+  on listings (exr_listing_url);
 create index if not exists listings_building_key_idx on listings (building_key);
 
 -- 5. The single definition of "may become a round". security_invoker keeps

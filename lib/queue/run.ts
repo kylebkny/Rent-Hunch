@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, todayET } from "@/lib/dates";
 import { rehostForQueue } from "@/lib/queue/photos";
 import { sendAlertEmail } from "@/lib/alerts";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import {
   ALERT_BELOW_DAYS,
   BUILDING_COOLDOWN_DAYS,
@@ -51,14 +52,17 @@ function one<T>(v: T | T[] | null | undefined): T | null {
  * when an admin edits the photos.
  */
 async function maintainListings(admin: Admin): Promise<{ vetted: number; flagged: number }> {
-  const { data } = await admin
-    .from("listings")
-    .select(
-      "id, neighborhood, beds, actual_rent, building_key, created_at, photos, source, review_status, is_off_market, listing_brokerage, needs_attention"
-    )
-    .eq("status", "active")
-    .is("removed_at", null);
-  const rows = (data ?? []) as ListingRow[];
+  const rows = await fetchAll<ListingRow>((from, to) =>
+    admin
+      .from("listings")
+      .select(
+        "id, neighborhood, beds, actual_rent, building_key, created_at, photos, source, review_status, is_off_market, listing_brokerage, needs_attention"
+      )
+      .eq("status", "active")
+      .is("removed_at", null)
+      .order("id")
+      .range(from, to)
+  );
 
   const toVet: string[] = [];
   // Batch flag updates by identical flag set: a first run can touch hundreds
@@ -125,10 +129,14 @@ async function loadPlaced(admin: Admin, today: string): Promise<{ placed: Placed
 }
 
 async function loadCandidates(admin: Admin): Promise<(Candidate & { photos: string[] })[]> {
-  const { data } = await admin
-    .from("featurable_listings")
-    .select("id, neighborhood, beds, actual_rent, building_key, created_at, photos, needs_attention");
-  return ((data ?? []) as (ListingRow & { photos: string[] })[])
+  const data = await fetchAll<ListingRow & { photos: string[] }>((from, to) =>
+    admin
+      .from("featurable_listings")
+      .select("id, neighborhood, beds, actual_rent, building_key, created_at, photos, needs_attention")
+      .order("id")
+      .range(from, to)
+  );
+  return data
     .filter((r) => !(r.needs_attention ?? []).includes(ATTENTION.photoUnreachable))
     .map((r) => ({
       id: r.id,
@@ -206,14 +214,18 @@ export interface QueueHealth {
 
 export async function queueHealth(admin: Admin, today = todayET()): Promise<QueueHealth> {
   const { taken } = await loadPlaced(admin, today);
-  const [{ count }, { data: flagged }] = await Promise.all([
+  const [{ count }, flagged] = await Promise.all([
     admin.from("featurable_listings").select("id", { count: "exact", head: true }),
-    admin
-      .from("listings")
-      .select("needs_attention")
-      .eq("status", "active")
-      .is("removed_at", null)
-      .neq("needs_attention", "{}"),
+    fetchAll<{ needs_attention: string[] | null }>((from, to) =>
+      admin
+        .from("listings")
+        .select("needs_attention")
+        .eq("status", "active")
+        .is("removed_at", null)
+        .neq("needs_attention", "{}")
+        .order("id")
+        .range(from, to)
+    ),
   ]);
   const attention: Record<string, number> = {};
   for (const r of flagged ?? []) {
