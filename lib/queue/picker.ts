@@ -14,6 +14,8 @@ import { daysBetween } from "@/lib/dates";
 export const QUEUE_TARGET_DAYS = 30;
 export const ALERT_BELOW_DAYS = 14;
 export const BUILDING_COOLDOWN_DAYS = 30;
+/** The automatic queue only uses listings with a real gallery. */
+export const MIN_QUEUE_PHOTOS = 5;
 
 /**
  * Share of rounds per borough. Part of the game is learning what rent looks

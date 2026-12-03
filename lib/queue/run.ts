@@ -7,6 +7,7 @@ import { fetchAll } from "@/lib/supabase/fetch-all";
 import {
   ALERT_BELOW_DAYS,
   BUILDING_COOLDOWN_DAYS,
+  MIN_QUEUE_PHOTOS,
   QUEUE_TARGET_DAYS,
   daysQueued,
   pickForDate,
@@ -24,6 +25,7 @@ export const ATTENTION = {
   missingRent: "missing_rent",
   missingBrokerage: "missing_brokerage",
   photoUnreachable: "photo_unreachable",
+  fewPhotos: "few_photos",
 } as const;
 
 interface ListingRow {
@@ -74,6 +76,7 @@ async function maintainListings(admin: Admin): Promise<{ vetted: number; flagged
     const existing = r.needs_attention ?? [];
     const flags: string[] = [];
     if (photos.length === 0) flags.push(ATTENTION.missingPhoto);
+    else if (photos.length < MIN_QUEUE_PHOTOS) flags.push(ATTENTION.fewPhotos);
     if (!(r.actual_rent > 0)) flags.push(ATTENTION.missingRent);
     if (!r.listing_brokerage) flags.push(ATTENTION.missingBrokerage);
     if (existing.includes(ATTENTION.photoUnreachable)) flags.push(ATTENTION.photoUnreachable);
@@ -87,7 +90,7 @@ async function maintainListings(admin: Admin): Promise<{ vetted: number; flagged
     }
 
     if (
-      flags.length === 0 &&
+      flags.every((f) => f === ATTENTION.fewPhotos) &&
       r.review_status === "draft" &&
       r.is_off_market &&
       AUTO_VET_SOURCES.includes(r.source)
@@ -128,7 +131,15 @@ async function loadPlaced(admin: Admin, today: string): Promise<{ placed: Placed
   return { placed, taken };
 }
 
-async function loadCandidates(admin: Admin): Promise<(Candidate & { photos: string[] })[]> {
+/**
+ * Featurable listings the automatic queue may use. `minPhotos` is
+ * MIN_QUEUE_PHOTOS normally; the rollover's last resort passes 1 so a day is
+ * never left without a round.
+ */
+export async function loadCandidates(
+  admin: Admin,
+  minPhotos = MIN_QUEUE_PHOTOS
+): Promise<(Candidate & { photos: string[] })[]> {
   const data = await fetchAll<ListingRow & { photos: string[] }>((from, to) =>
     admin
       .from("featurable_listings")
@@ -146,15 +157,28 @@ async function loadCandidates(admin: Admin): Promise<(Candidate & { photos: stri
       building_key: r.building_key,
       created_at: r.created_at,
       photos: Array.isArray(r.photos) ? r.photos : [],
-    }));
+    }))
+    .filter((r) => r.photos.length >= minPhotos);
 }
 
 /**
  * Make a candidate ready to publish: copy its photos into our bucket. On
  * failure the listing is flagged and must be skipped.
  */
-async function preparePhotos(admin: Admin, c: { id: string; photos: string[] }): Promise<boolean> {
+async function preparePhotos(
+  admin: Admin,
+  c: { id: string; photos: string[] },
+  minPhotos: number
+): Promise<boolean> {
   const hosted = await rehostForQueue(admin, c.photos);
+  if (hosted.length > 0 && hosted.length < minPhotos) {
+    // Some photos were dead links; what's left is too thin for the queue.
+    await admin
+      .from("listings")
+      .update({ photos: hosted, needs_attention: [ATTENTION.fewPhotos] })
+      .eq("id", c.id);
+    return false;
+  }
   if (hosted.length === 0) {
     await admin
       .from("listings")
@@ -178,14 +202,15 @@ export async function placeOne(
   date: string,
   pool: (Candidate & { photos: string[] })[],
   placed: PlacedRound[],
-  table: "scheduled_challenges" | "none"
+  table: "scheduled_challenges" | "none",
+  minPhotos = MIN_QUEUE_PHOTOS
 ): Promise<string | null> {
   while (pool.length > 0) {
     const pick = pickForDate(date, pool, placed);
     if (!pick) return null;
     pool.splice(pool.indexOf(pick as Candidate & { photos: string[] }), 1);
     const full = pick as Candidate & { photos: string[] };
-    if (!(await preparePhotos(admin, full))) continue;
+    if (!(await preparePhotos(admin, full, minPhotos))) continue;
 
     if (table === "scheduled_challenges") {
       const { error } = await admin

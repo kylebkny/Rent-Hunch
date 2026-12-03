@@ -54,6 +54,7 @@ const ATTENTION_LABEL: Record<string, string> = {
   missing_rent: "no rent",
   missing_brokerage: "no brokerage",
   photo_unreachable: "photo unreachable",
+  few_photos: "under 5 photos",
 };
 
 type Filter = "all" | "exr" | "manual" | "drafts" | "ready";
@@ -165,7 +166,9 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
     () => ({
       exr: listings.filter((l) => l.source === "exr" || l.source === "exr_archive").length,
       drafts: listings.filter((l) => l.review_status === "draft").length,
-      photoless: listings.filter((l) => l.source === "exr" && l.photos.length === 0).length,
+      photoless: listings.filter(
+        (l) => (l.source === "exr" || l.source === "exr_archive") && !l.removed_at && l.photos.length < 5
+      ).length,
     }),
     [listings]
   );
@@ -635,10 +638,10 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
       }
       setMessage(
         d.updated > 0
-          ? `Added photos to ${d.updated} listing(s). ${d.remaining} still without photos — run again to continue.`
+          ? `Filled out ${d.updated} gallery(ies). ${d.remaining} still under 5 photos — run again to continue (some old pages are gone for good).`
           : d.remaining === 0
-            ? "All EXR listings have photos."
-            : "No photos found this pass (EXR photo markup may have changed)."
+            ? "Every EXR listing has at least 5 photos."
+            : "No new photos this pass — those pages may be gone, or EXR markup changed."
       );
       load();
     } catch {
@@ -1009,7 +1012,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
                 disabled={enriching}
                 className="rounded-full bg-pub-ink/10 text-pub-ink text-xs px-3 py-1 hover:bg-pub-ink/20 transition disabled:opacity-50"
               >
-                {enriching ? "Backfilling…" : `📷 Backfill photos (${counts.photoless})`}
+                {enriching ? "Backfilling…" : `Backfill photos (${counts.photoless} under 5)`}
               </button>
             )}
             <button
@@ -1017,14 +1020,14 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
               disabled={fixingTransit}
               className="rounded-full bg-pub-ink/10 text-pub-ink text-xs px-3 py-1 hover:bg-pub-ink/20 transition disabled:opacity-50"
             >
-              {fixingTransit ? "Fixing…" : "🚇 Add train lines"}
+              {fixingTransit ? "Fixing…" : "Add train lines"}
             </button>
             <button
               onClick={backfillYearBuilt}
               disabled={backfillingYearBuilt}
               className="rounded-full bg-pub-ink/10 text-pub-ink text-xs px-3 py-1 hover:bg-pub-ink/20 transition disabled:opacity-50"
             >
-              {backfillingYearBuilt ? "Backfilling…" : "🏗️ Backfill year built"}
+              {backfillingYearBuilt ? "Backfilling…" : "Backfill year built"}
             </button>
           </div>
           <div className="flex gap-1 text-xs">

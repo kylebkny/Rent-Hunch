@@ -24,6 +24,7 @@ import {
   SLIDER_TRACK_STEPS,
   positionToRent,
   rentToPosition,
+  effectiveSliderMax,
 } from "@/lib/guess-slider";
 import type { GuessAttempt, HintReveal, ListingClues } from "@/lib/types";
 
@@ -74,7 +75,7 @@ export function GameCard({
   const [guess, setGuess] = useState(2500);
   const guessesLeft = MAX_GUESSES - attempts.length;
   const last = attempts[attempts.length - 1];
-  const max = sliderMax ?? DEFAULT_SLIDER_MAX;
+  const max = effectiveSliderMax(sliderMax ?? DEFAULT_SLIDER_MAX, attempts);
   // Spending the token costs the same multiplier tier as one guess-round
   // later (lib/scoring.ts) — reflected here so the point preview stays honest.
   const hintPenalty = hint ? 1 : 0;
@@ -222,7 +223,7 @@ export function GameCard({
           }}
           onFocus={(e) => e.target.select()}
           aria-label="Your guess in dollars"
-          className="w-full text-center text-5xl font-semibold tracking-tight text-pub-bg tabular-nums bg-transparent focus:outline-none caret-gold"
+          className="w-full text-center text-5xl font-semibold tracking-tight text-pub-bg tabular-nums bg-transparent focus:outline-none focus-visible:outline-none caret-gold"
         />
         <input
           type="range"

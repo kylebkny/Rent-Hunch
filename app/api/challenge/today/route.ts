@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient as createAuthClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getMaxFeaturedRent } from "@/lib/listings-pool";
+import { getSliderBasisRent } from "@/lib/listings-pool";
 import { computeSliderMax } from "@/lib/guess-slider";
 import type { HintReveal, TodayChallengeResponse } from "@/lib/types";
 import { todayET } from "@/lib/dates";
@@ -72,7 +72,7 @@ export async function GET() {
       .eq("user_id", user.id)
       .eq("challenge_id", challenge.id)
       .maybeSingle(),
-    getMaxFeaturedRent(admin),
+    getSliderBasisRent(admin, listing.beds),
   ]);
 
   const body: TodayChallengeResponse = {

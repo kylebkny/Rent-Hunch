@@ -111,7 +111,9 @@ export function RevealScreen({
       <div className="flex flex-col items-center gap-2">
         <p className="font-display text-h3 text-pub-bg">
           {won
-            ? `Nailed it. Within ${offPct}%`
+            ? offBy === 0
+              ? "Dead on."
+              : `Nailed it. Within ${Math.max(offPct, 1)}%`
             : offPct <= 20
               ? `So close — ${offPct}% off`
               : `${offPct}% off`}

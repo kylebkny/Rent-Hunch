@@ -91,3 +91,8 @@ test("daysQueued counts consecutive days from today and stops at a gap", () => {
   assert.equal(daysQueued("2026-12-03", taken, addDays), 3);
   assert.equal(daysQueued("2026-12-02", taken, addDays), 0);
 });
+
+test("MIN_QUEUE_PHOTOS is 5", async () => {
+  const { MIN_QUEUE_PHOTOS } = await import("./picker");
+  assert.equal(MIN_QUEUE_PHOTOS, 5);
+});

@@ -1,8 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "@/lib/dates";
-import { BUILDING_COOLDOWN_DAYS, type Candidate, type PlacedRound } from "@/lib/queue/picker";
-import { placeOne } from "@/lib/queue/run";
+import { BUILDING_COOLDOWN_DAYS, type PlacedRound } from "@/lib/queue/picker";
+import { placeOne, loadCandidates } from "@/lib/queue/run";
 
 export interface RolloverResult {
   challenge_id: string;
@@ -74,12 +74,8 @@ async function pickNow(admin: SupabaseClient, date: string): Promise<string | nu
     const l = Array.isArray(r.listings) ? r.listings[0] : r.listings;
     if (l) placed.push({ date: r.challenge_date, ...(l as Omit<PlacedRound, "date">) });
   }
-  const { data: pool } = await admin
-    .from("featurable_listings")
-    .select("id, neighborhood, beds, actual_rent, building_key, created_at, photos");
-  const candidates = ((pool ?? []) as (Candidate & { photos: string[] })[]).map((p) => ({
-    ...p,
-    photos: Array.isArray(p.photos) ? p.photos : [],
-  }));
-  return placeOne(admin, date, candidates, placed, "none");
+  // Prefer a full gallery; if none is left, a thinner one beats an empty day.
+  const full = await placeOne(admin, date, await loadCandidates(admin), placed, "none");
+  if (full) return full;
+  return placeOne(admin, date, await loadCandidates(admin, 1), placed, "none", 1);
 }

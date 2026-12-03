@@ -1,23 +1,30 @@
 import "server-only";
 import type { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAll } from "@/lib/supabase/fetch-all";
+import { typicalCeiling } from "@/lib/guess-slider";
 
 /**
- * Highest rent among currently-featurable listings (off-market and vetted)
- * — the same eligibility bar used to pick daily challenges and freeplay
- * rounds. Deliberately pool-wide rather than tied to whichever listing is
- * being played right now, so it can size the guess slider without leaking
- * anything about today's specific listing.
+ * Rent that sizes the guess slider: the 95th percentile of featurable
+ * (off-market, vetted) listings with the same bedroom count — never the
+ * listing being played, which would leak it. Using a percentile rather than
+ * the maximum keeps one $30k penthouse from squeezing every ordinary round
+ * into the left edge of the track; the client widens the slider when a
+ * player is told they're still too low at the top (lib/guess-slider.ts).
+ * Falls back to the whole pool when a bedroom count is thin.
  */
-export async function getMaxFeaturedRent(
-  admin: ReturnType<typeof createAdminClient>
+export async function getSliderBasisRent(
+  admin: ReturnType<typeof createAdminClient>,
+  beds: number | null
 ): Promise<number | null> {
-  const { data } = await admin
-    .from("listings")
-    .select("actual_rent")
-    .eq("is_off_market", true)
-    .eq("review_status", "ready")
-    .order("actual_rent", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  return data?.actual_rent ?? null;
+  const rows = await fetchAll<{ actual_rent: number; beds: number }>((from, to) =>
+    admin
+      .from("listings")
+      .select("actual_rent, beds")
+      .eq("is_off_market", true)
+      .eq("review_status", "ready")
+      .is("removed_at", null)
+      .order("id")
+      .range(from, to)
+  );
+  return typicalCeiling(rows, beds);
 }

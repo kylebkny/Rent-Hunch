@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { todayET } from "@/lib/dates";
 import { creditLine } from "@/lib/credit";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getMaxFeaturedRent } from "@/lib/listings-pool";
+import { getSliderBasisRent } from "@/lib/listings-pool";
 import { computeSliderMax } from "@/lib/guess-slider";
 import type { ListingClues } from "@/lib/types";
 
@@ -34,7 +34,7 @@ export async function GET() {
     idQuery = idQuery.neq("id", todayChallenge.listing_id);
   }
 
-  const [{ data: ids }, maxFeaturedRent] = await Promise.all([idQuery, getMaxFeaturedRent(admin)]);
+  const { data: ids } = await idQuery;
   if (!ids || ids.length === 0) {
     return NextResponse.json({ error: "No listings available for freeplay yet" }, { status: 404 });
   }
@@ -67,6 +67,6 @@ export async function GET() {
     clues,
     photos: Array.isArray(listing.photos) ? listing.photos : [],
     credit: creditLine(listing.listing_brokerage),
-    slider_max: computeSliderMax(maxFeaturedRent),
+    slider_max: computeSliderMax(await getSliderBasisRent(admin, listing.beds)),
   });
 }
