@@ -35,6 +35,12 @@ export const NEIGHBORHOOD_ALIASES: Record<string, string> = {
   "hunters point": "Long Island City",
   "flatiron district": "Flatiron",
   "hell’s kitchen": "Hell's Kitchen",
+  // Marketing / sub-area names that appear in EXR data, folded into the
+  // neighborhood a player would recognize.
+  "little haiti": "Flatbush",
+  "little caribbean": "Flatbush",
+  "broadway triangle": "Williamsburg",
+  "bridge plaza": "Downtown Brooklyn",
 };
 
 const CANONICAL = new Map(NYC_NEIGHBORHOODS.map((n) => [n.toLowerCase(), n]));

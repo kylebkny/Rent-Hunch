@@ -31,7 +31,7 @@ test("allow-list: extra columns (unit, concession) never reach the row", () => {
   assert.deepEqual(r.photos, ["https://cdn.example/a.jpg"]);
 });
 
-test("filters: canonical neighborhoods, Ridgewood in, Hunters Point out, dupes out", () => {
+test("filters: all five boroughs in, marketing names folded, junk names out, dupes out", () => {
   const csv = [
     header,
     `1 A St,,Bed-Stuy,1,1,2500,https://p/1.jpg,,https://exr/a,`,
@@ -39,11 +39,17 @@ test("filters: canonical neighborhoods, Ridgewood in, Hunters Point out, dupes o
     `3 C St,,Hunters Point,1,1,3900,https://p/3.jpg,,https://exr/c,`,
     `4 D St,,Bushwick,1,1,2600,,,https://exr/d,`,
     `1 A St,,Bed-Stuy,1,1,2500,https://p/1.jpg,,https://exr/a,`,
+    `5 E St,,Mott Haven,2,1,2800,https://p/5.jpg,,https://exr/e,`,
+    `6 F St,,Little Haiti,1,1,2300,https://p/6.jpg,,https://exr/f,`,
+    `7 G St,,a brand new development at 7 G St,1,1,2700,https://p/7.jpg,,https://exr/g,`,
   ].join("\n");
   const { rows, skipped } = parseSeed(csv);
-  assert.deepEqual(rows.map((r) => r.neighborhood), ["Bedford-Stuyvesant", "Ridgewood"]);
-  assert.equal(rows[1].city, "Queens");
-  assert.deepEqual(skipped, { "outside the game's area": 1, "no photo": 1, "duplicate in file": 1 });
+  assert.deepEqual(rows.map((r) => r.neighborhood), [
+    "Bedford-Stuyvesant", "Ridgewood", "Long Island City", "Mott Haven", "Flatbush",
+  ]);
+  assert.deepEqual(rows.map((r) => r.city), ["Brooklyn", "Queens", "Queens", "Bronx", "Brooklyn"]);
+  assert.ok(rows.every((r) => r.transit.length > 0), "every seeded row gets a train clue");
+  assert.deepEqual(skipped, { "no photo": 1, "duplicate in file": 1, "unknown neighborhood": 1 });
 });
 
 test("JSON input works too", () => {

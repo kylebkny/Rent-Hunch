@@ -1,5 +1,5 @@
 /**
- * Static Brooklyn neighborhood → nearby subway lines lookup. Used to
+ * Static NYC neighborhood → nearby subway lines lookup. Used to
  * pre-fill the "nearest train" clue during listing entry so it doesn't have
  * to be typed by hand (the broker can always override). Offline and
  * deterministic — no geocoding API needed.
@@ -81,6 +81,68 @@ const NEIGHBORHOOD_TRAINS: Record<string, string> = {
   "two bridges": "F, B/D",
   "hudson yards": "7, A/C/E",
   "roosevelt island": "F",
+
+  // Brooklyn (south + east)
+  "vinegar hill": "F, A/C",
+  "east flatbush": "2/5, 3/4",
+  bensonhurst: "D, N",
+  "borough park": "D, F",
+  "dyker heights": "D, R",
+  "marine park": "B/Q, 2/5 (+ bus)",
+  flatlands: "2/5 (+ bus)",
+  gravesend: "F, N, D",
+  midwood: "B/Q",
+  madison: "B/Q (+ bus)",
+  "ocean hill": "A/C, J/Z, L",
+  "cypress hills": "J/Z, A/C",
+  "greenwood heights": "R",
+  "south slope": "R, F/G",
+
+  // Queens
+  astoria: "N/W, M/R",
+  "long island city": "7, E/M, G, N/W",
+  flushing: "7",
+  "jackson heights": "7, E/F/M/R",
+  "forest hills": "E/F/M/R",
+  jamaica: "E, J/Z, F",
+  bayside: "LIRR (+ bus)",
+  sunnyside: "7",
+  woodside: "7, LIRR",
+  corona: "7",
+  elmhurst: "M/R, 7",
+  "rego park": "M/R",
+  maspeth: "M (+ bus)",
+  glendale: "M (+ bus)",
+  "middle village": "M",
+  "ozone park": "A, J/Z",
+  "richmond hill": "J/Z, A, E",
+  "south ozone park": "A (+ bus)",
+  "springfield gardens": "LIRR (+ bus)",
+
+  // Bronx
+  "south bronx": "2/5, 4, 6",
+  "mott haven": "6, 2/5, 4",
+  "port morris": "6",
+  melrose: "2/5",
+  concourse: "4, B/D",
+  tremont: "B/D, 4",
+  fordham: "B/D, 4",
+  belmont: "B/D, 4 (+ bus)",
+  norwood: "4, B/D",
+  riverdale: "1, Metro-North",
+  pelham: "6, 2/5",
+  unionport: "6",
+
+  // Staten Island
+  "st. george": "SIR, Ferry",
+  tompkinsville: "SIR, Ferry",
+  stapleton: "SIR",
+  "new brighton": "SIR (+ bus)",
+  "west brighton": "SIR (+ bus)",
+  "port richmond": "SIR (+ bus)",
+  "new dorp": "SIR",
+  "great kills": "SIR",
+  tottenville: "SIR",
 };
 
 export function deriveTransit(neighborhood: string): string {

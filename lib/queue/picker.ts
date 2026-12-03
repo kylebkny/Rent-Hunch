@@ -3,24 +3,29 @@
  * that keep the game varied are unit-tested rather than living in anyone's
  * head:
  *
- *  - neighborhood mix weighted to North Brooklyn / Ridgewood (TARGET_MIX),
+ *  - borough mix across all five boroughs (TARGET_MIX), and no neighborhood
+ *    hogging the window,
  *  - no building repeated within BUILDING_COOLDOWN_DAYS,
  *  - beds and rent band varied day to day.
  */
-import { canonicalNeighborhood } from "@/lib/neighborhood-canon";
+import { canonicalNeighborhood, boroughOf } from "@/lib/neighborhood-canon";
 import { daysBetween } from "@/lib/dates";
 
 export const QUEUE_TARGET_DAYS = 30;
 export const ALERT_BELOW_DAYS = 14;
 export const BUILDING_COOLDOWN_DAYS = 30;
 
-/** Share of rounds per neighborhood; everything else shares OTHER. */
+/**
+ * Share of rounds per borough. Part of the game is learning what rent looks
+ * like across the city, not just north Brooklyn. A borough with no supply
+ * (Staten Island today) simply cedes its days to the others.
+ */
 export const TARGET_MIX: Record<string, number> = {
-  Bushwick: 0.2,
-  Williamsburg: 0.2,
-  Ridgewood: 0.15,
-  "Bedford-Stuyvesant": 0.15,
-  "East Williamsburg": 0.1,
+  Brooklyn: 0.35,
+  Manhattan: 0.2,
+  Queens: 0.2,
+  Bronx: 0.2,
+  "Staten Island": 0.05,
 };
 export const OTHER = "Other";
 export const OTHER_SHARE = 1 - Object.values(TARGET_MIX).reduce((a, b) => a + b, 0);
@@ -45,8 +50,12 @@ export interface PlacedRound {
 }
 
 export function mixBucket(neighborhood: string): string {
-  const c = canonicalNeighborhood(neighborhood) ?? neighborhood;
-  return c in TARGET_MIX ? c : OTHER;
+  const b = boroughOf(neighborhood);
+  return b && b in TARGET_MIX ? b : OTHER;
+}
+
+function hood(neighborhood: string): string {
+  return canonicalNeighborhood(neighborhood) ?? neighborhood;
 }
 
 export function rentBand(rent: number): number {
@@ -87,9 +96,11 @@ export function pickForDate(
   const window = placed.filter((r) => Math.abs(daysBetween(r.date, date)) < BUILDING_COOLDOWN_DAYS);
   const total = window.length + 1;
   const counts = new Map<string, number>();
+  const hoodCounts = new Map<string, number>();
   for (const r of window) {
     const b = mixBucket(r.neighborhood);
     counts.set(b, (counts.get(b) ?? 0) + 1);
+    hoodCounts.set(hood(r.neighborhood), (hoodCounts.get(hood(r.neighborhood)) ?? 0) + 1);
   }
   const prev = placed
     .filter((r) => r.date < date)
@@ -102,10 +113,13 @@ export function pickForDate(
     // How far this bucket is below its target share if we pick c.
     const deficit = share(bucket) * total - (counts.get(bucket) ?? 0);
     let score = deficit * 10;
+    // Spread neighborhoods within a borough.
+    score -= 2 * (hoodCounts.get(hood(c.neighborhood)) ?? 0);
     if (prev) {
       if (prev.beds !== c.beds) score += 2;
       if (rentBand(prev.actual_rent) !== rentBand(c.actual_rent)) score += 2;
-      if (mixBucket(prev.neighborhood) === bucket) score -= 3;
+      if (mixBucket(prev.neighborhood) === bucket) score -= 2;
+      if (hood(prev.neighborhood) === hood(c.neighborhood)) score -= 4;
     }
     if (
       !best ||

@@ -24,8 +24,9 @@ export const SEED_EXPORT_SQL = `select ${SEED_COLUMNS.join(", ")}
 from exr_listings
 where active = false and photo_url is not null and rent > 0 and neighborhood is not null;`;
 
-const ELIGIBLE_BOROUGHS = new Set(["Brooklyn", "Manhattan"]);
-const ELIGIBLE_NEIGHBORHOODS = new Set(["Ridgewood"]);
+// The game covers all five boroughs; part of the point is learning what
+// rent looks like outside north Brooklyn.
+const ELIGIBLE_BOROUGHS = new Set(["Brooklyn", "Manhattan", "Queens", "Bronx", "Staten Island"]);
 
 export interface SeedListing {
   neighborhood: string;
@@ -150,7 +151,7 @@ export function parseSeed(input: string): SeedParseResult {
     if (!address) { skip("no address"); continue; }
     if (!neighborhood) { skip("unknown neighborhood"); continue; }
     const borough = boroughOf(neighborhood);
-    if (!borough || !(ELIGIBLE_BOROUGHS.has(borough) || ELIGIBLE_NEIGHBORHOODS.has(neighborhood))) {
+    if (!borough || !ELIGIBLE_BOROUGHS.has(borough)) {
       skip("outside the game's area");
       continue;
     }

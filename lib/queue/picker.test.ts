@@ -19,22 +19,42 @@ function cand(neighborhood: string, extra: Partial<Candidate> = {}): Candidate {
 
 const dates = (start: string, n: number) => Array.from({ length: n }, (_, i) => addDays(start, i));
 
-test("a 30-day plan follows the target mix when supply allows", () => {
+test("a 30-day plan follows the borough mix when supply allows", () => {
   const pool: Candidate[] = [];
-  for (const hood of ["Bushwick", "Williamsburg", "Ridgewood", "Bed-Stuy", "East Williamsburg", "Chelsea", "Astoria"]) {
-    for (let i = 0; i < 20; i++) pool.push(cand(hood));
+  for (const h of ["Bushwick", "Bed-Stuy", "Flatbush", "Chelsea", "Harlem", "Astoria", "Jamaica", "Mott Haven", "Port Morris", "St. George"]) {
+    for (let i = 0; i < 20; i++) pool.push(cand(h));
   }
   const plan = planQueue(dates("2026-12-04", 30), pool, []);
   assert.equal(plan.length, 30);
   const count = (b: string) => plan.filter((p) => mixBucket(p.listing.neighborhood) === b).length;
   const near = (b: string, target: number) =>
     assert.ok(Math.abs(count(b) - target) <= 1, `${b}: ${count(b)} vs ~${target}`);
-  near("Bushwick", 6);
-  near("Williamsburg", 6);
-  near("Ridgewood", 4.5);
-  near("Bedford-Stuyvesant", 4.5); // counted through the "Bed-Stuy" alias
-  near("East Williamsburg", 3);
-  near("Other", 6);
+  near("Brooklyn", 10.5);
+  near("Manhattan", 6);
+  near("Queens", 6);
+  near("Bronx", 6);
+  near("Staten Island", 1.5);
+  // No neighborhood hogs its borough: Brooklyn's ~10 days spread over 3 hoods.
+  const bk = plan.filter((p) => mixBucket(p.listing.neighborhood) === "Brooklyn").map((p) => p.listing.neighborhood);
+  for (const h of ["Bushwick", "Bed-Stuy", "Flatbush"]) {
+    assert.ok(bk.filter((x) => x === h).length >= 2, `${h} under-used: ${bk.join(",")}`);
+  }
+});
+
+test("a borough with no supply cedes its days", () => {
+  const pool: Candidate[] = [];
+  for (const h of ["Bushwick", "Astoria"]) for (let i = 0; i < 20; i++) pool.push(cand(h));
+  const plan = planQueue(dates("2026-12-04", 20), pool, []);
+  assert.equal(plan.length, 20);
+});
+
+test("no back-to-back neighborhood when there's a choice", () => {
+  const pool: Candidate[] = [];
+  for (const h of ["Bushwick", "Flatbush", "Crown Heights"]) for (let i = 0; i < 10; i++) pool.push(cand(h));
+  const plan = planQueue(dates("2026-12-04", 15), pool, []);
+  for (let i = 1; i < plan.length; i++) {
+    assert.notEqual(plan[i].listing.neighborhood, plan[i - 1].listing.neighborhood);
+  }
 });
 
 test("never repeats a building within 30 days", () => {
