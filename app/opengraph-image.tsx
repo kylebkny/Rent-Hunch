@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 import { SITE_NAME } from "@/lib/brand";
+import { brandFonts, BRAND } from "@/lib/og-fonts";
 
-export const runtime = "edge";
 export const alt = "What's the Rent — guess the NYC rent";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
@@ -20,76 +20,38 @@ export default async function Image() {
           width: "100%",
           height: "100%",
           display: "flex",
-          flexDirection: "row",
           alignItems: "center",
           justifyContent: "center",
-          gap: 64,
-          background: "#000000",
+          gap: 72,
+          background: BRAND.bg,
           padding: "0 90px",
-          fontFamily: "sans-serif",
+          fontFamily: "Instrument Sans",
         }}
       >
-        {/* Building motif */}
-        <svg width="360" height="400" viewBox="0 0 200 220">
-          <path
-            d="M30 210 V58 L100 20 L170 58 V210 Z"
-            fill="none"
-            stroke="#ffffff"
-            strokeWidth="4"
-            strokeLinejoin="round"
-          />
-          <line x1="14" y1="210" x2="186" y2="210" stroke="#ffffff" strokeWidth="4" />
+        <svg width="300" height="330" viewBox="0 0 200 220">
+          <path d="M30 210 V58 L100 20 L170 58 V210 Z" fill="none" stroke={BRAND.ink} strokeWidth="3.5" strokeLinejoin="round" />
+          <line x1="14" y1="210" x2="186" y2="210" stroke={BRAND.ink} strokeWidth="3.5" />
           {WINDOWS.map((w, i) => (
-            <rect
-              key={i}
-              x={w.x}
-              y={w.y}
-              width="22"
-              height="30"
-              fill={i % 2 === 0 ? "rgba(92,138,114,0.6)" : "none"}
-              stroke="#ffffff"
-              strokeWidth="2.5"
-            />
+            <rect key={i} x={w.x} y={w.y} width="22" height="30" fill="none" stroke={BRAND.ink} strokeWidth="2" />
           ))}
-          <rect x="88" y="182" width="24" height="28" fill="none" stroke="#ffffff" strokeWidth="3" />
+          <rect x="88" y="182" width="24" height="28" fill="none" stroke={BRAND.ink} strokeWidth="2.5" />
         </svg>
-
-        {/* Text block */}
-        <div style={{ display: "flex", flexDirection: "column", maxWidth: 560 }}>
-          <div
-            style={{
-              display: "flex",
-              fontSize: 26,
-              letterSpacing: 4,
-              textTransform: "uppercase",
-              color: "#9ca3af",
-              fontWeight: 600,
-            }}
-          >
-            Daily NYC Rent Game
+        <div style={{ display: "flex", flexDirection: "column", maxWidth: 620 }}>
+          <div style={{ display: "flex", fontSize: 24, letterSpacing: 4, textTransform: "uppercase", color: BRAND.muted, fontWeight: 600 }}>
+            Daily NYC rent game
           </div>
-          <div
-            style={{
-              display: "flex",
-              fontSize: 92,
-              fontWeight: 800,
-              letterSpacing: -3,
-              color: "#ffffff",
-              lineHeight: 1.02,
-              marginTop: 14,
-            }}
-          >
+          <div style={{ display: "flex", fontFamily: "Instrument Serif", fontSize: 104, color: BRAND.ink, lineHeight: 1, marginTop: 16 }}>
             {SITE_NAME}
           </div>
-          <div style={{ display: "flex", fontSize: 34, color: "#e5e7eb", marginTop: 22 }}>
+          <div style={{ display: "flex", fontSize: 34, color: BRAND.ink, marginTop: 24 }}>
             Study the listing. Guess the rent.
           </div>
-          <div style={{ display: "flex", fontSize: 30, color: "#5c8a72", fontWeight: 700, marginTop: 40 }}>
+          <div style={{ display: "flex", marginTop: 40, fontSize: 30, fontWeight: 600, color: BRAND.ink, borderBottom: `3px solid ${BRAND.gold}`, paddingBottom: 4, alignSelf: "flex-start" }}>
             game.resios.co
           </div>
         </div>
       </div>
     ),
-    { ...size }
+    { ...size, fonts: await brandFonts() }
   );
 }

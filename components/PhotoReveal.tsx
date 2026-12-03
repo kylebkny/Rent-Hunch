@@ -28,7 +28,7 @@ export function PhotoReveal({ photos, round }: PhotoRevealProps) {
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl bg-mist">
+      <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl bg-panel-soft">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={photos[mainIndex]}
@@ -37,12 +37,12 @@ export function PhotoReveal({ photos, round }: PhotoRevealProps) {
           style={isSingle ? { filter: BLUR_BY_ROUND[Math.min(round, 3)] } : undefined}
         />
         {photos.length > 1 && (
-          <div className="absolute bottom-2 right-2 rounded-full bg-ink/80 px-2.5 py-1 text-xs font-medium text-paper tabular-nums">
+          <div className="absolute bottom-2 right-2 rounded-full bg-pub-bg/80 px-2.5 py-1 text-xs font-medium text-pub-ink tabular-nums">
             {unlocked} / {photos.length}
           </div>
         )}
         {isSingle && round < 3 && (
-          <div className="absolute bottom-2 left-2 rounded-full bg-ink/80 px-2.5 py-1 text-xs font-medium text-paper">
+          <div className="absolute bottom-2 left-2 rounded-full bg-pub-bg/80 px-2.5 py-1 text-xs font-medium text-pub-ink">
             Sharpens each clue
           </div>
         )}
@@ -59,7 +59,7 @@ export function PhotoReveal({ photos, round }: PhotoRevealProps) {
                 disabled={locked}
                 onClick={() => setSelected(i)}
                 className={`relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2 transition ${
-                  i === mainIndex ? "border-ink" : "border-transparent"
+                  i === mainIndex ? "border-pub-bg" : "border-transparent"
                 } ${locked ? "cursor-not-allowed" : ""}`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -69,7 +69,7 @@ export function PhotoReveal({ photos, round }: PhotoRevealProps) {
                   className={`h-full w-full object-cover ${locked ? "blur-[6px] brightness-75" : ""}`}
                 />
                 {locked && (
-                  <span className="absolute inset-0 flex items-center justify-center text-paper text-lg">
+                  <span className="absolute inset-0 flex items-center justify-center text-pub-ink text-lg">
                     ＋
                   </span>
                 )}

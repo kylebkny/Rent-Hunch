@@ -25,7 +25,7 @@ export default async function HistoryPage() {
   if (!user) {
     return (
       <main className="flex flex-1 items-center justify-center px-4 py-12">
-        <p className="text-faint">Play today&apos;s challenge to start your history.</p>
+        <p className="text-pub-muted">Play today&apos;s challenge to start your history.</p>
       </main>
     );
   }
@@ -43,12 +43,12 @@ export default async function HistoryPage() {
     <main className="flex flex-1 flex-col items-center px-4 py-12 gap-8 max-w-lg mx-auto w-full">
       <header className="text-center">
         <p className="eyebrow">Your results</p>
-        <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-paper">History</h1>
-        <Link href="/" className="mt-2 inline-block text-sm text-faint hover:text-paper transition">← Back to today</Link>
+        <h1 className="mt-3 text-h1 leading-none text-pub-ink">History</h1>
+        <Link href="/" className="mt-2 inline-block text-sm text-pub-muted hover:text-pub-ink transition">← Back to today</Link>
       </header>
 
       {rows.length === 0 ? (
-        <p className="text-sm text-faint">You haven&apos;t played yet.</p>
+        <p className="text-sm text-pub-muted">You haven&apos;t played yet.</p>
       ) : (
         <ol className="w-full flex flex-col gap-3">
           {rows.map((row, i) => {
@@ -58,15 +58,15 @@ export default async function HistoryPage() {
             return (
               <li
                 key={i}
-                className="flex justify-between items-center rounded-2xl bg-paper text-ink px-5 py-4 shadow-lg shadow-black/30"
+                className="flex justify-between items-center rounded-2xl bg-pub-ink text-pub-bg px-5 py-4 shadow-lg shadow-pub-ink/10"
               >
                 <div>
                   <div className="font-semibold">{SITE_NAME} #{challenge?.edition ?? "—"}</div>
-                  <div className="text-muted text-xs">{challenge?.challenge_date}</div>
+                  <div className="text-panel-2 text-xs">{challenge?.challenge_date}</div>
                 </div>
                 <div className="text-right">
                   <div className="font-semibold tabular-nums">{row.score} pts</div>
-                  <div className="text-muted text-xs tabular-nums">
+                  <div className="text-panel-2 text-xs tabular-nums">
                     guessed ${row.guess_amount.toLocaleString()}
                   </div>
                 </div>

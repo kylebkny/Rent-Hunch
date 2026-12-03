@@ -30,11 +30,11 @@ export default function AdminLogin() {
     <main className="flex flex-1 items-center justify-center px-4 py-16">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-sm rounded-3xl bg-paper text-ink p-6 flex flex-col gap-4 shadow-2xl shadow-black/40"
+        className="w-full max-w-sm rounded-3xl bg-pub-ink text-pub-bg p-6 flex flex-col gap-4 shadow-2xl shadow-pub-ink/15"
       >
         <div>
           <p className="eyebrow">Admin</p>
-          <h1 className="text-2xl font-extrabold tracking-tight">Sign in</h1>
+          <h1 className="text-h3">Sign in</h1>
         </div>
         <input
           type="email"
@@ -42,7 +42,7 @@ export default function AdminLogin() {
           placeholder="Email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="rounded-xl border border-line px-4 py-2.5 focus:outline-none focus:border-ink"
+          className="rounded-xl border border-panel-rule px-4 py-2.5 focus:outline-none focus:border-pub-bg"
         />
         <input
           type="password"
@@ -50,13 +50,13 @@ export default function AdminLogin() {
           placeholder="Password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="rounded-xl border border-line px-4 py-2.5 focus:outline-none focus:border-ink"
+          className="rounded-xl border border-panel-rule px-4 py-2.5 focus:outline-none focus:border-pub-bg"
         />
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p className="text-sm font-medium text-pub-ink border-l-2 border-gold pl-3">{error}</p>}
         <button
           type="submit"
           disabled={busy}
-          className="rounded-full bg-ink text-paper font-semibold py-3 hover:bg-ink-soft transition disabled:opacity-50"
+          className="rounded-full bg-pub-bg text-pub-ink font-semibold py-3 hover:bg-pub-bg-soft transition disabled:opacity-50"
         >
           {busy ? "Signing in…" : "Sign in"}
         </button>

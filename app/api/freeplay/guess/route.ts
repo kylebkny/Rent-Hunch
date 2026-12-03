@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { creditLine, rentLabel } from "@/lib/credit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { computeScore, hintFor, MAX_GUESSES } from "@/lib/scoring";
 
@@ -38,12 +39,12 @@ export async function POST(request: Request) {
   const admin = createAdminClient();
   const { data: listing } = await admin
     .from("listings")
-    .select("actual_rent, is_off_market, review_status, listing_url, exr_listing_url")
+    .select("actual_rent, is_off_market, review_status, listing_url, exr_listing_url, removed_at, rent_kind, listing_brokerage")
     .eq("id", listing_id)
     .maybeSingle();
 
   // Safety: only reveal rent for off-market, vetted listings.
-  if (!listing || !listing.is_off_market || listing.review_status !== "ready") {
+  if (!listing || !listing.is_off_market || listing.review_status !== "ready" || listing.removed_at) {
     return NextResponse.json({ error: "Listing not available" }, { status: 404 });
   }
   const actualRent = listing.actual_rent;
@@ -72,5 +73,7 @@ export async function POST(request: Request) {
     best_guess: bestGuess,
     guesses_used: attempt,
     listing_url: listing.listing_url ?? listing.exr_listing_url ?? null,
+    rent_label: rentLabel(listing.rent_kind),
+    credit: creditLine(listing.listing_brokerage),
   });
 }

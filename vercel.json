@@ -1,8 +1,12 @@
 {
   "crons": [
     {
+      "path": "/api/cron/refill-queue",
+      "schedule": "40 4 * * *"
+    },
+    {
       "path": "/api/cron/new-challenge",
-      "schedule": "0 4 * * *"
+      "schedule": "5 5 * * *"
     },
     {
       "path": "/api/cron/sync-exr",

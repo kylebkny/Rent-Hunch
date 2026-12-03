@@ -13,7 +13,8 @@
  *      from their own browser when the fetch is blocked.
  */
 
-import { AMENITY_OPTIONS, NYC_NEIGHBORHOODS } from "@/lib/listing-options";
+import { AMENITY_OPTIONS } from "@/lib/listing-options";
+import { canonicalNeighborhood, neighborhoodTerms } from "@/lib/neighborhood-canon";
 
 export interface StreetEasyUrlParts {
   /** Street address recovered from the slug, e.g. "119 North 11 Street". */
@@ -35,6 +36,8 @@ export interface StreetEasyListingFields {
   borough: string | null;
   amenities: string[];
   photos: string[];
+  /** Listing brokerage as the page credits it ("Listing by …"), if found. */
+  brokerage: string | null;
 }
 
 const BOROUGH_SLUGS: Record<string, string> = {
@@ -242,6 +245,7 @@ export function parseListingHtml(html: string): StreetEasyListingFields {
     borough: null,
     amenities: [],
     photos: [],
+    brokerage: null,
   };
 
   // 1. Structured data.
@@ -314,15 +318,16 @@ export function parseListingHtml(html: string): StreetEasyListingFields {
   // fall back to the full page text (title + description + visible copy) if
   // neither names a neighborhood.
   const titleDesc = `${title} ${description}`;
+  // Aliases ("Bed-Stuy") count as matches but resolve to the canonical name;
+  // the longest matching *term* wins.
   function matchNeighborhood(hay: string): string | null {
     const lower = hay.toLowerCase();
-    let found: string | null = null;
-    for (const candidate of NYC_NEIGHBORHOODS) {
-      const c = candidate.toLowerCase();
-      if (!new RegExp(`\\b${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(lower)) continue;
-      if (!found || candidate.length > found.length) found = candidate;
+    let found: { term: string; canonical: string } | null = null;
+    for (const [term, canonical] of neighborhoodTerms()) {
+      if (!new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(lower)) continue;
+      if (!found || term.length > found.term.length) found = { term, canonical };
     }
-    return found;
+    return found?.canonical ?? null;
   }
   fields.neighborhood = matchNeighborhood(titleDesc) ?? matchNeighborhood(haystack);
 
@@ -341,7 +346,8 @@ export function parseListingHtml(html: string): StreetEasyListingFields {
   }
   const hood = matchHoodBorough(titleDesc) ?? matchHoodBorough(haystack);
   if (hood) {
-    fields.neighborhood = fields.neighborhood ?? hood[1].trim();
+    fields.neighborhood =
+      fields.neighborhood ?? canonicalNeighborhood(hood[1]) ?? hood[1].trim();
     fields.borough = fields.borough ?? (hood[2] === "New York" ? "Manhattan" : hood[2]);
   }
   if (!fields.borough) {
@@ -368,6 +374,14 @@ export function parseListingHtml(html: string): StreetEasyListingFields {
     const needles = synonyms[amenity] ?? [amenity.toLowerCase()];
     if (needles.some((n) => lowerText.includes(n))) fields.amenities.push(amenity);
   }
+
+  // 5b. Listing brokerage — StreetEasy credits it as "Listing by X" /
+  // "Listed by X" / "Listing courtesy of X". Best-effort; the admin field is
+  // required either way.
+  const credit = text.match(
+    /\b(?:Listing|Listed)\s+(?:by|courtesy of):?\s+([A-Z0-9][A-Za-z0-9&'’.,\- ]{1,60}?)(?=\s*(?:$|[|·•]|\s(?:Listing|Listed|Report|Contact|Request|Email|Call|Ask|Agent|Phone|Save|Share)\b))/
+  );
+  if (credit) fields.brokerage = credit[1].trim().replace(/[.,]$/, "");
 
   // 6. Photos — StreetEasy serves listing images off Zillow's CDN.
   const photoRe = /https:\/\/photos\.zillowstatic\.com\/[^\s"'\\<>]+?\.(?:jpg|jpeg|png|webp)/gi;

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/admin-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { scrapeListingPhotos } from "@/lib/exr/scraper";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 
 export const maxDuration = 60;
 
@@ -15,13 +16,17 @@ export async function POST() {
   }
   const admin = createAdminClient();
 
-  const { data: rows } = await admin
-    .from("listings")
-    .select("id, exr_listing_url, photos")
-    .eq("source", "exr")
-    .not("exr_listing_url", "is", null);
+  const rows = await fetchAll<{ id: string; exr_listing_url: string | null; photos: unknown }>((from, to) =>
+    admin
+      .from("listings")
+      .select("id, exr_listing_url, photos")
+      .eq("source", "exr")
+      .not("exr_listing_url", "is", null)
+      .order("id")
+      .range(from, to)
+  );
 
-  const photoLess = (rows ?? []).filter(
+  const photoLess = rows.filter(
     (r) => Array.isArray(r.photos) && r.photos.length === 0 && r.exr_listing_url
   );
   const totalRemaining = photoLess.length;

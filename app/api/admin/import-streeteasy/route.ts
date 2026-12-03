@@ -145,6 +145,7 @@ export async function POST(request: Request) {
   if (fields?.beds != null) filled.push("beds");
   if (fields?.baths != null) filled.push("baths");
   if (fields?.sqft != null) filled.push("sqft");
+  if (fields?.brokerage) filled.push("brokerage");
   if (photos.length) filled.push(`${photos.length} photos`);
 
   // What the admin should do next, in plain language.
@@ -181,6 +182,7 @@ export async function POST(request: Request) {
       baths: fields?.baths ?? null,
       sqft: fields?.sqft ?? null,
       actual_rent: fields?.rent ?? null,
+      brokerage: fields?.brokerage ?? null,
       amenities: fields?.amenities ?? [],
       photos,
       transit: neighborhood ? deriveTransit(neighborhood) : "",

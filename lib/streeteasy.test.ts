@@ -161,3 +161,26 @@ test("parseListingHtml: whitelist match covers Queens, Bronx, and Staten Island 
   `;
   assert.equal(parseListingHtml(stGeorge).neighborhood, "St. George");
 });
+
+test("parseListingHtml: Bed-Stuy alias resolves to the canonical name", () => {
+  const html = `<meta property="og:title" content="1 bed in Bed-Stuy, Brooklyn">`;
+  assert.equal(parseListingHtml(html).neighborhood, "Bedford-Stuyvesant");
+});
+
+test("parseListingHtml: East Williamsburg beats Williamsburg", () => {
+  const html = `<meta property="og:title" content="Loft in East Williamsburg, Brooklyn">`;
+  assert.equal(parseListingHtml(html).neighborhood, "East Williamsburg");
+});
+
+test("parseListingHtml: Ridgewood (Queens) is recognized", () => {
+  const html = `<meta property="og:description" content="2 bed rental in Ridgewood, Queens">`;
+  const f = parseListingHtml(html);
+  assert.equal(f.neighborhood, "Ridgewood");
+  assert.equal(f.borough, "Queens");
+});
+
+test("parseListingHtml: listing brokerage credit", () => {
+  const html = `<div>$3,200/mo</div><div>Listing by Corcoran Group</div><div>Report listing</div>`;
+  assert.equal(parseListingHtml(html).brokerage, "Corcoran Group");
+  assert.equal(parseListingHtml(`<p>no credit here</p>`).brokerage, null);
+});

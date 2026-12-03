@@ -114,6 +114,9 @@ The Supabase integration already provides `SUPABASE_SERVICE_ROLE_KEY` and
 | `ADMIN_EMAILS` | your admin email | comma-separated for multiple |
 | `CRON_SECRET` | a long random string | **no leading/trailing spaces** |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | *(optional)* Maps key | enables admin address autofill; see below |
+| `RESEND_API_KEY` | Resend API key | low-queue alerts; add in Vercel only, never in the repo |
+| `ALERT_EMAIL` | where alerts go | |
+| `ALERT_FROM` | *(optional)* | defaults to `What's the Rent <noreply@resios.co>` |
 
 Apply to Production, Preview, and Development.
 
@@ -135,7 +138,19 @@ Env-var changes only take effect on a new deploy: Deployments → latest → Red
 3. On that listing click **Set as today**.
 4. Open the main site — play it.
 
-## 6. To-do (manual, when ready)
+## 6. Fill the queue
+
+1. Run `supabase/migrations/0012_queue_rules.sql` (step 0 first — it lists
+   duplicate EXR links that would block the unique index). Step 8 lists
+   manual listings with no brokerage; fill those in the admin.
+2. **Seed (one-time):** in `/admin`, copy the query under *Seed from Leasing
+   OS*, run it in the Leasing OS SQL editor (read-only `select`), download
+   CSV, upload it. Only building address (unit stripped), neighborhood,
+   beds, baths, listed rent, photo URL, leased date and EXR link are read.
+3. Click **Refill now**. It auto-vets complete off-market EXR/archive drafts,
+   re-hosts their photos, and schedules today … today+30.
+
+## 7. To-do (manual, when ready)
 
 - Attach the domain **game.resios.co** to the renthunch Vercel project
   (Settings → Domains). Not automated.

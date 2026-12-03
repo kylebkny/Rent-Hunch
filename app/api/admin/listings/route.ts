@@ -3,6 +3,8 @@ import { isAdmin } from "@/lib/admin-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { describeDbError } from "@/lib/db-error";
 import { lookupYearBuilt } from "@/lib/pluto";
+import { canonicalNeighborhood } from "@/lib/neighborhood-canon";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 
 interface ListingBody {
   neighborhood?: string;
@@ -20,6 +22,11 @@ interface ListingBody {
   lat?: number | null;
   lng?: number | null;
   review_status?: "draft" | "ready";
+  listing_brokerage?: string | null;
+  permission_received?: boolean;
+  /** Leased / off the market. Defaults to true (manual entries are past rentals). */
+  is_off_market?: boolean;
+  source?: "manual" | "streeteasy";
 }
 
 export async function GET() {
@@ -27,15 +34,20 @@ export async function GET() {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("listings")
-    .select("*")
-    .order("created_at", { ascending: false });
-
-  if (error) {
+  let data: unknown[];
+  try {
+    data = await fetchAll<unknown>((from, to) =>
+      admin
+        .from("listings")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to)
+    );
+  } catch (error) {
     console.error("[admin/listings] load failed", error);
     return NextResponse.json(
-      { error: describeDbError(error, "Could not load listings") },
+      { error: describeDbError(error as Parameters<typeof describeDbError>[0], "Could not load listings") },
       { status: 500 }
     );
   }
@@ -63,6 +75,8 @@ export async function POST(request: Request) {
   }
   if (typeof body.actual_rent !== "number" || body.actual_rent <= 0) errors.push("rent");
   if (!body.transit?.trim()) errors.push("transit");
+  // Every round must say whose listing it was (credit line / 175.25).
+  if (!body.listing_brokerage?.trim()) errors.push("listing brokerage");
   if (errors.length > 0) {
     return NextResponse.json({ error: `Missing/invalid: ${errors.join(", ")}` }, { status: 400 });
   }
@@ -79,7 +93,7 @@ export async function POST(request: Request) {
   const { data, error } = await admin
     .from("listings")
     .insert({
-      neighborhood: body.neighborhood!.trim(),
+      neighborhood: canonicalNeighborhood(body.neighborhood) ?? body.neighborhood!.trim(),
       city: body.city?.trim() || "Brooklyn",
       beds: body.beds,
       baths: body.baths,
@@ -94,7 +108,10 @@ export async function POST(request: Request) {
       lat,
       lng,
       year_built: yearBuilt,
-      source: "manual",
+      source: body.source === "streeteasy" ? "streeteasy" : "manual",
+      listing_brokerage: body.listing_brokerage!.trim(),
+      permission_received: body.permission_received === true,
+      is_off_market: body.is_off_market !== false,
       review_status: body.review_status ?? "ready",
       status: "active",
     })

@@ -13,9 +13,9 @@ export default async function AnalyticsPage() {
       <header className="flex items-center justify-between">
         <div>
           <p className="eyebrow">Admin · analytics</p>
-          <h1 className="text-3xl font-extrabold tracking-tight text-paper">Rent read</h1>
+          <h1 className="text-h2 leading-none text-pub-ink">Rent read</h1>
         </div>
-        <Link href="/admin" className="text-sm text-faint hover:text-paper underline">← Listings</Link>
+        <Link href="/admin" className="text-sm text-pub-muted hover:text-pub-ink underline">← Listings</Link>
       </header>
       <AdminAnalytics />
     </main>

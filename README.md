@@ -108,11 +108,24 @@ server via the final `/api/guess` (and freeplay) response.
 | `game_state` | In-progress `current_round` + `guesses[]` + `hint` (hint-token reveal, once spent) — for resume. |
 | `profiles` | `display_name`, `streak_count`, `longest_streak`, `total_score`. |
 
-Migrations live in `supabase/migrations/` (`0001` … `0011`). The
+Migrations live in `supabase/migrations/` (`0001` … `0012`). The
 consolidated, idempotent schema is in **`SETUP.md`**. Migrations are applied
 by hand in the Supabase SQL editor — **if something won't save, check the
 latest migration was actually run** (that was the cause once already:
 `0010_half_baths.sql` turns `baths` into `numeric(3,1)`).
+
+**`0012_queue_rules.sql`** adds the rules the game must enforce in the
+database, not just the UI:
+- `listings.listing_brokerage`, `permission_received`, `rent_kind`
+  (`listed`/`leased`), `leased_at`, `removed_at`/`removal_reason`
+  (takedown), `needs_attention text[]`, generated `building_key`.
+- View **`featurable_listings`**: active, ready, not removed, has a
+  brokerage, photo and rent, and **off-market or permission on file**.
+- Trigger **`enforce_round_rules`** on `daily_challenges` and
+  `scheduled_challenges`: no round can point at another broker's active
+  listing without `permission_received` (19 NYCRR 175.25), or at a
+  removed listing.
+- `queue_alerts` — one low-queue email per day.
 
 ---
 
@@ -135,24 +148,38 @@ latest migration was actually run** (that was the cause once already:
 - `GET/POST/DELETE /api/admin/schedule` — the future-date queue.
 - `POST /api/admin/sync-exr` — run the EXR scrape on demand.
 - `POST /api/admin/enrich-exr` — backfill photos for photo-less EXR listings.
-- `POST /api/admin/schedule/autofill` — queue ready listings onto empty dates.
+- `POST /api/admin/schedule/autofill` — **Refill now**: same as the
+  refill cron (vet, re-host photos, fill today … today+30).
+- `POST /api/admin/listings/:id/takedown` — blank photos + listing link
+  everywhere (past rounds included), unschedule; guesses/scores stay.
+- `GET  /api/admin/export/:id[?edition=N]` — 1080×1350 "post this round"
+  PNG for Instagram. Never shows the rent.
+- `POST /api/admin/import-seed` — one-time Leasing-OS seed upload (CSV/JSON,
+  allow-listed columns only; see `lib/seed.ts`).
 - `POST /api/admin/fix-transit` — backfill train lines onto station-only clues.
 - `POST /api/admin/backfill-year-built` — backfill `year_built` (NYC PLUTO)
   onto listings that predate the feature, any source.
 - `POST /api/admin/import-streeteasy` — prefill the form from a StreetEasy link.
 
 **Cron** (Bearer `CRON_SECRET`, configured in `vercel.json`)
-- `GET /api/cron/new-challenge` — daily rollover (uses the schedule queue,
-  else auto-picks the oldest featurable listing).
+- `GET /api/cron/refill-queue` — 04:40 UTC daily. Keeps today … today+30
+  scheduled from `featurable_listings` using the mix/cooldown picker
+  (`lib/queue/picker.ts`); emails `ALERT_EMAIL` if fewer than 14 days are
+  covered.
+- `GET /api/cron/new-challenge` — 05:05 UTC daily (00:05 ET in winter,
+  01:05 in summer). Promotes the scheduled round, else picks one now. The
+  player route also creates the round lazily if a cron missed, so a day
+  never goes empty.
 - `GET /api/cron/sync-exr` — EXR sync (Mon + Thu).
 
 ---
 
 ## Admin (`/admin`)
 
-- **Schedule** panel: warns if today is unset, lists upcoming days, shows a
-  **days-of-runway** badge, queues a listing to a future date, and
-  **Auto-fill 14 days** drops ready listings onto the next empty dates.
+- **Schedule** panel: **days queued** counter (flagged below 14), the
+  held-back counts (no photo / rent / brokerage, photo unreachable),
+  upcoming days with **Post image** links, manual queueing, and
+  **Refill now**.
 - **New/Edit listing**: selects for beds/baths/borough (half baths supported),
   amenity chips, multi-photo upload, optional Google address autocomplete
   (autofills neighborhood/borough/nearest-train + stores lat/lng), listing link.
@@ -171,10 +198,17 @@ latest migration was actually run** (that was the cause once already:
   photo at many sizes) and re-hosted into our Storage bucket.
 - **Listings** list: source/status filter, search, EXR sync + photo backfill
   + "Add train lines" buttons, per-row actions.
-- **Featurability:** a listing must be `review_status = ready` **and**
-  `is_off_market = true` to be featured. The **"Approve for game"** button
-  sets both at once (with a confirm — approving an on-market EXR listing
-  publishes its live asking rent).
+- **Credit & permission:** every listing needs a **listing brokerage**
+  (prefilled from StreetEasy's "Listing by …"). Non-EXR listings show
+  **"Listing provided by [broker]"** to players. Another broker's
+  *active* listing is only featurable with **permission received** checked;
+  approving one that's still on-market asks you to confirm it has leased.
+- **Take down:** per-row button. Blanks photos and the listing link on every
+  round that used it, shows "Photo removed at owner's request", deletes our
+  re-hosted copies, keeps guesses/scores.
+- **Seed from Leasing OS:** shows the read-only export query; upload the
+  CSV and the rows land as drafts with units stripped.
+- **Featurability** = the `featurable_listings` view (see migration 0012).
 
 ---
 
@@ -210,6 +244,9 @@ See `.env.local.example`.
 | `ADMIN_EMAILS` | comma-separated admin allowlist for `/admin` |
 | `CRON_SECRET` | Bearer secret for cron routes |
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | optional; enables admin address autofill + nearest-train |
+| `RESEND_API_KEY` | low-queue alert email (Resend; sender domain resios.co) |
+| `ALERT_EMAIL` | where low-queue alerts go |
+| `ALERT_FROM` | optional; default `What's the Rent <noreply@resios.co>` |
 
 The Maps key needs **Maps JavaScript API** and **Places API**. *Geocoding API*
 is a separate product and often isn't enabled — `geocodeAddress()` falls back
@@ -228,8 +265,10 @@ is in **`SETUP.md`**. In short: run the schema, enable **anonymous
 sign-ins**, create an admin Supabase user, set the env vars, redeploy, then
 seed/approve a listing and "Set as today".
 
-Cron schedule (`vercel.json`): daily rollover `0 4 * * *` (≈midnight ET),
-EXR sync `0 8 * * 1,4` (Mon + Thu).
+Cron schedule (`vercel.json`): queue refill `40 4 * * *`, daily rollover
+`5 5 * * *`, EXR sync `0 8 * * 1,4` (Mon + Thu). Dates are always computed
+in America/New_York (`lib/dates.ts`); the lazy rollover in
+`/api/challenge/today` covers the DST hour.
 
 ---
 

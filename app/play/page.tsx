@@ -7,7 +7,7 @@ export default function PlayPage() {
       <MuteToggle />
       <header className="text-center px-14">
         <p className="eyebrow">Free play · no streak, just for fun</p>
-        <h1 className="mt-2 text-4xl font-extrabold tracking-tight text-paper">Guess any listing</h1>
+        <h1 className="mt-3 text-h1 leading-none text-pub-ink">Guess any listing</h1>
       </header>
       <FreePlay />
     </main>

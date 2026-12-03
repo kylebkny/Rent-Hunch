@@ -6,7 +6,6 @@ import { PhotoReveal } from "@/components/PhotoReveal";
 import {
   MAX_GUESSES,
   maxScoreForGuesses,
-  bandEmoji,
   BAND_LABEL,
   DIRECTION_LABEL,
   type WarmthBand,
@@ -16,6 +15,8 @@ import { buzz } from "@/lib/haptics";
 import { describeNeighborhood } from "@/lib/neighborhoods";
 import { formatBaths } from "@/lib/listing-options";
 import { TrainBullets } from "@/components/TrainBullets";
+import { WarmthMeter } from "@/components/WarmthMeter";
+import { PHOTO_REMOVED_NOTE } from "@/lib/credit";
 import {
   SLIDER_MIN,
   DEFAULT_SLIDER_MAX,
@@ -43,12 +44,17 @@ interface GameCardProps {
   hint?: HintReveal | null;
   onUseHint?: () => void;
   usingHint?: boolean;
+  /** "Listing provided by …" for other brokers' listings. */
+  credit?: string | null;
+  /** Photos were taken down at the owner's request. */
+  photosRemoved?: boolean;
 }
 
+// Warmer reads heavier; colder fades. No traffic-light colors.
 function warmthClass(band: WarmthBand): string {
-  if (band === "exact" || band === "veryClose") return "text-success";
-  if (band === "close" || band === "warm") return "text-amber-600";
-  return "text-blue-500";
+  if (band === "exact" || band === "veryClose") return "text-pub-bg font-semibold";
+  if (band === "close" || band === "warm") return "text-pub-bg";
+  return "text-panel-2";
 }
 
 export function GameCard({
@@ -62,6 +68,8 @@ export function GameCard({
   hint,
   onUseHint,
   usingHint,
+  credit,
+  photosRemoved,
 }: GameCardProps) {
   const [guess, setGuess] = useState(2500);
   const guessesLeft = MAX_GUESSES - attempts.length;
@@ -89,12 +97,12 @@ export function GameCard({
   }
 
   return (
-    <div className="w-full max-w-md mx-auto flex flex-col gap-5 rounded-3xl bg-paper text-ink p-6 shadow-2xl shadow-black/40">
+    <div className="w-full max-w-md mx-auto flex flex-col gap-5 rounded-3xl bg-pub-ink text-pub-bg p-6 shadow-2xl shadow-pub-ink/15">
       <div className="flex items-center justify-between">
         <p className="eyebrow">Clue {round + 1} of {MAX_GUESSES}</p>
         <div className="flex gap-1" aria-label={`${guessesLeft} guesses left`}>
           {Array.from({ length: MAX_GUESSES }).map((_, i) => (
-            <span key={i} className={`h-2 w-2 rounded-full ${i < attempts.length ? "bg-line" : "bg-ink"}`} />
+            <span key={i} className={`h-2 w-2 rounded-full ${i < attempts.length ? "bg-panel-rule" : "bg-pub-bg"}`} />
           ))}
         </div>
       </div>
@@ -102,14 +110,17 @@ export function GameCard({
       {photos.length > 0 ? (
         <PhotoReveal photos={photos} round={round} />
       ) : (
-        <div className="rounded-2xl bg-mist py-4">
+        <div className="rounded-2xl bg-panel-soft py-4">
           <BuildingFacade round={round} />
+          {photosRemoved && (
+            <p className="mt-2 text-center text-xs text-panel-2">{PHOTO_REMOVED_NOTE}</p>
+          )}
         </div>
       )}
 
       <div>
         <p className="eyebrow mb-3">Filed details</p>
-        <dl className="flex flex-col divide-y divide-line text-sm">
+        <dl className="flex flex-col divide-y divide-panel-rule text-sm">
           <ClueRow
             label="Neighborhood"
             value={`${clues.neighborhood}, ${clues.city}`}
@@ -143,7 +154,7 @@ export function GameCard({
             <div key={i} className="flex items-center justify-between text-sm">
               <span className="tabular-nums font-medium">${a.amount.toLocaleString()}</span>
               <span className={`flex items-center gap-1.5 ${warmthClass(a.band)}`}>
-                {DIRECTION_LABEL[a.direction]} · {BAND_LABEL[a.band]} {bandEmoji(a.band)}
+                {DIRECTION_LABEL[a.direction]} · {BAND_LABEL[a.band]} <WarmthMeter band={a.band} />
               </span>
             </div>
           ))}
@@ -159,7 +170,7 @@ export function GameCard({
       )}
 
       {round >= 3 && hint !== undefined && (
-        <div className="rounded-2xl bg-mist p-4 flex flex-col gap-2">
+        <div className="rounded-2xl bg-panel-soft p-4 flex flex-col gap-2">
           <span className="eyebrow">Hint token</span>
           {hint ? (
             <>
@@ -177,7 +188,7 @@ export function GameCard({
                 />
               )}
               {hint.year_built == null && !hint.map_url && (
-                <p className="text-xs text-muted">Nothing extra on file for this one.</p>
+                <p className="text-xs text-panel-2">Nothing extra on file for this one.</p>
               )}
             </>
           ) : (
@@ -186,11 +197,11 @@ export function GameCard({
                 type="button"
                 onClick={onUseHint}
                 disabled={usingHint}
-                className="self-start rounded-full border border-line px-4 py-2 text-sm font-medium hover:border-ink transition disabled:opacity-50"
+                className="self-start rounded-full border border-panel-rule px-4 py-2 text-sm font-medium hover:border-pub-bg transition disabled:opacity-50"
               >
-                {usingHint ? "Revealing…" : "🔍 Use hint token"}
+                {usingHint ? "Revealing…" : "Use hint token"}
               </button>
-              <p className="text-xs text-muted">
+              <p className="text-xs text-panel-2">
                 Reveals when it was built and roughly where, but costs
                 about as much as a guess round would.
               </p>
@@ -211,7 +222,7 @@ export function GameCard({
           }}
           onFocus={(e) => e.target.select()}
           aria-label="Your guess in dollars"
-          className="w-full text-center text-5xl font-extrabold tracking-tight text-ink tabular-nums bg-transparent focus:outline-none caret-ink"
+          className="w-full text-center text-5xl font-semibold tracking-tight text-pub-bg tabular-nums bg-transparent focus:outline-none caret-gold"
         />
         <input
           type="range"
@@ -221,11 +232,11 @@ export function GameCard({
           value={rentToPosition(guess, SLIDER_MIN, max)}
           onChange={(e) => setGuess(positionToRent(Number(e.target.value), SLIDER_MIN, max))}
           aria-label="Your guess, drag to adjust"
-          className="w-full accent-ink"
+          className="w-full accent-gold"
         />
         <div className="flex gap-2">
-          <button type="button" onClick={() => adjust(-0.1)} className="flex-1 rounded-full border border-line py-2 text-sm font-medium hover:border-ink transition">−10%</button>
-          <button type="button" onClick={() => adjust(0.1)} className="flex-1 rounded-full border border-line py-2 text-sm font-medium hover:border-ink transition">+10%</button>
+          <button type="button" onClick={() => adjust(-0.1)} className="flex-1 rounded-full border border-panel-rule py-2 text-sm font-medium hover:border-pub-bg transition">−10%</button>
+          <button type="button" onClick={() => adjust(0.1)} className="flex-1 rounded-full border border-panel-rule py-2 text-sm font-medium hover:border-pub-bg transition">+10%</button>
         </div>
       </div>
 
@@ -235,14 +246,14 @@ export function GameCard({
             <button
               onClick={() => submit(false)}
               disabled={submitting || guess <= 0}
-              className="w-full rounded-full bg-ink text-paper font-semibold py-3.5 px-6 hover:bg-ink-soft transition disabled:opacity-50"
+              className="w-full rounded-full bg-pub-bg text-pub-ink font-semibold py-3.5 px-6 hover:bg-pub-bg-soft transition disabled:opacity-50"
             >
               Submit guess · {guessesLeft} left
             </button>
             <button
               onClick={() => submit(true)}
               disabled={submitting}
-              className="w-full text-sm font-medium text-muted hover:text-ink transition disabled:opacity-50"
+              className="w-full text-sm font-medium text-panel-2 hover:text-pub-bg transition disabled:opacity-50"
             >
               Lock in this answer — up to {maxScoreForGuesses(attempts.length + 1 + hintPenalty)} pts
             </button>
@@ -251,12 +262,14 @@ export function GameCard({
           <button
             onClick={() => submit(true)}
             disabled={submitting || guess <= 0}
-            className="w-full rounded-full bg-ink text-paper font-semibold py-3.5 px-6 hover:bg-ink-soft transition disabled:opacity-50"
+            className="w-full rounded-full bg-pub-bg text-pub-ink font-semibold py-3.5 px-6 hover:bg-pub-bg-soft transition disabled:opacity-50"
           >
             Final guess — lock it in
           </button>
         )}
       </div>
+
+      {credit && <p className="text-center text-xs text-panel-2">{credit}</p>}
     </div>
   );
 }
@@ -266,8 +279,8 @@ function ClueRow({ label, value, sub }: { label: string; value: React.ReactNode;
     <div className="flex items-baseline justify-between gap-4 py-2.5">
       <dt className="eyebrow shrink-0">{label}</dt>
       <dd className="text-right">
-        <span className="font-medium text-ink">{value}</span>
-        {sub && <span className="block text-xs text-muted font-normal mt-0.5">{sub}</span>}
+        <span className="font-medium text-pub-bg">{value}</span>
+        {sub && <span className="block text-xs text-panel-2 font-normal mt-0.5">{sub}</span>}
       </dd>
     </div>
   );

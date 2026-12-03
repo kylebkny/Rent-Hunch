@@ -4,7 +4,7 @@
 export const BOROUGHS = ["Brooklyn", "Manhattan", "Queens", "Bronx", "Staten Island"];
 
 export const BROOKLYN_NEIGHBORHOODS = [
-  "Williamsburg", "Greenpoint", "Bushwick", "Bedford-Stuyvesant", "Bed-Stuy",
+  "Williamsburg", "East Williamsburg", "Greenpoint", "Bushwick", "Bedford-Stuyvesant",
   "Clinton Hill", "Fort Greene", "Prospect Heights", "Crown Heights",
   "Park Slope", "Gowanus", "Carroll Gardens", "Cobble Hill", "Boerum Hill",
   "Downtown Brooklyn", "Brooklyn Heights", "DUMBO", "Vinegar Hill",
@@ -12,7 +12,8 @@ export const BROOKLYN_NEIGHBORHOODS = [
   "Kensington", "Windsor Terrace", "Sunset Park", "Bay Ridge", "Bensonhurst",
   "Borough Park", "Dyker Heights", "Red Hook", "Sheepshead Bay",
   "Brighton Beach", "Coney Island", "Canarsie", "Brownsville", "East New York",
-  "Marine Park", "Flatlands",
+  "Marine Park", "Flatlands", "Gravesend", "Midwood", "Madison", "Ocean Hill",
+  "Cypress Hills", "Greenwood Heights", "South Slope",
 ];
 
 export const MANHATTAN_NEIGHBORHOODS = [
@@ -43,7 +44,8 @@ export const QUEENS_NEIGHBORHOODS = [
 
 export const BRONX_NEIGHBORHOODS = [
   "South Bronx", "Fordham", "Riverdale", "Pelham", "Mott Haven",
-  "Concourse", "Tremont", "Belmont", "Norwood", "Port Morris",
+  "Concourse", "Tremont", "Belmont", "Norwood", "Port Morris", "Melrose",
+  "Unionport",
 ];
 
 export const STATEN_ISLAND_NEIGHBORHOODS = [
