@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { MAX_POSSIBLE_SCORE, guessTrailEmoji, bandEmoji, isWin } from "@/lib/scoring";
+import { MAX_POSSIBLE_SCORE, isWin } from "@/lib/scoring";
+import { WarmthMeter } from "@/components/WarmthMeter";
+import { PHOTO_REMOVED_NOTE } from "@/lib/credit";
 import { shareResult } from "@/lib/share";
 import { SITE_NAME } from "@/lib/brand";
 import { sfx } from "@/lib/sound";
@@ -33,7 +35,7 @@ export function RevealScreen({
   today: TodayChallengeResponse;
   reveal: GuessFinalResponse;
 }) {
-  const { edition, score, actual_rent, crowd_avg, best_guess, guesses, percentile, streak, listing_url, rank, players_today } = reveal;
+  const { edition, score, actual_rent, crowd_avg, best_guess, guesses, percentile, streak, listing_url, rank, players_today, rent_label, credit } = reveal;
 
   const [shareStatus, setShareStatus] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(nextEtMidnightCountdown);
@@ -59,7 +61,15 @@ export function RevealScreen({
 
   async function handleShare() {
     setShareStatus(null);
-    const result = await shareResult({ edition, score, bands, guessesUsed: reveal.guesses_used });
+    const result = await shareResult({
+      edition,
+      score,
+      bands,
+      guessesUsed: reveal.guesses_used,
+      neighborhood: today.clues.neighborhood,
+      beds: today.clues.beds,
+    });
+    if (result === "copied") setShareStatus("Result copied. Paste it anywhere.");
     if (result === "downloaded") setShareStatus("Saved image — share it from your photos.");
     if (result === "failed") setShareStatus("Couldn't share — try again.");
   }
@@ -68,10 +78,13 @@ export function RevealScreen({
   const offPct = Math.round((offBy / actual_rent) * 100);
 
   return (
-    <div className="w-full max-w-md mx-auto flex flex-col gap-5 rounded-3xl bg-paper text-ink p-6 shadow-2xl shadow-black/40">
+    <div className="w-full max-w-md mx-auto flex flex-col gap-5 rounded-3xl bg-pub-ink text-pub-bg p-6 shadow-2xl shadow-pub-ink/15">
       {celebrate && <Confetti />}
       <p className="eyebrow text-center">{SITE_NAME} #{edition}</p>
 
+      {today.photos_removed && (
+        <p className="text-center text-xs text-panel-2">{PHOTO_REMOVED_NOTE}</p>
+      )}
       {today.photos.length > 0 && (
         <div className="flex gap-2 overflow-x-auto -mx-1 px-1 pb-1">
           {today.photos.map((photo, i) => (
@@ -86,9 +99,9 @@ export function RevealScreen({
         </div>
       )}
 
-      <div className="flex items-center justify-center overflow-hidden rounded-2xl bg-mist py-8">
-        <div className="animate-stamp-pop inline-block border-[3px] border-ink bg-paper px-7 py-3">
-          <div className="eyebrow text-center !text-ink mb-0.5">Actual rent</div>
+      <div className="flex items-center justify-center overflow-hidden rounded-2xl bg-panel-soft py-8">
+        <div className="animate-stamp-pop inline-block border-[3px] border-pub-bg bg-pub-ink px-7 py-3">
+          <div className="eyebrow text-center mb-0.5">{rent_label}</div>
           <div className="text-4xl font-bold tracking-tight text-center tabular-nums whitespace-nowrap">
             ${displayRent.toLocaleString()}
           </div>
@@ -96,24 +109,25 @@ export function RevealScreen({
       </div>
 
       <div className="flex flex-col items-center gap-2">
-        <p className={`text-lg font-bold ${won ? "text-success" : "text-ink"}`}>
+        <p className="font-display text-h3 text-pub-bg">
           {won
-            ? `🎯 Nailed it! Within ${offPct}%`
+            ? `Nailed it. Within ${offPct}%`
             : offPct <= 20
               ? `So close — ${offPct}% off`
               : `${offPct}% off`}
         </p>
-        <div
-          className="inline-flex items-baseline gap-2 rounded-full px-4 py-1.5"
-          style={{ backgroundColor: "var(--color-success-bg)", color: "var(--color-success)" }}
-        >
+        <div className="inline-flex items-baseline gap-2 rounded-full border border-panel-rule px-4 py-1.5">
           <span className="text-2xl font-bold tabular-nums">{displayScore}</span>
           <span className="text-sm font-medium">/ {MAX_POSSIBLE_SCORE} pts</span>
         </div>
-        <div className="text-2xl tracking-widest">{guessTrailEmoji(bands)}</div>
-        <p className="text-sm text-muted">
+        <div className="flex items-end gap-3" aria-label="Your guesses, warmest heaviest">
+          {bands.map((b, i) => (
+            <WarmthMeter key={i} band={b} className="h-6 [&>span]:w-[5px]" />
+          ))}
+        </div>
+        <p className="text-sm text-panel-2">
           Best guess{" "}
-          <span className="font-semibold text-ink tabular-nums">${best_guess.toLocaleString()}</span>{" "}
+          <span className="font-semibold text-pub-bg tabular-nums">${best_guess.toLocaleString()}</span>{" "}
           · <span className="tabular-nums">${offBy.toLocaleString()}</span> off · crowd guessed{" "}
           <span className="tabular-nums">${crowd_avg.toLocaleString()}</span>
         </p>
@@ -121,24 +135,24 @@ export function RevealScreen({
 
       <div className="flex flex-col gap-1.5">
         {guesses.map((g, i) => (
-          <div key={i} className="flex items-center justify-between text-sm text-muted">
+          <div key={i} className="flex items-center justify-between text-sm text-panel-2">
             <span className="tabular-nums">Guess {i + 1}: ${g.amount.toLocaleString()}</span>
-            <span>{bandEmoji(g.band)}</span>
+            <WarmthMeter band={g.band} />
           </div>
         ))}
       </div>
 
-      <dl className="grid grid-cols-3 gap-2 text-center border-y border-line py-4">
+      <dl className="grid grid-cols-3 gap-2 text-center border-y border-panel-rule py-4">
         <Stat label="Rank today" value={`#${rank}`} />
-        <Stat label="Streak" value={`${streak}🔥`} />
+        <Stat label="Streak" value={`${streak} ${streak === 1 ? "day" : "days"}`} />
         <Stat label="Beat" value={`${percentile}%`} />
       </dl>
 
       <Link
         href="/leaderboard"
-        className="w-full rounded-full bg-ink text-paper font-semibold py-3 text-center hover:bg-ink-soft transition"
+        className="w-full rounded-full bg-pub-bg text-pub-ink font-semibold py-3 text-center hover:bg-pub-bg-soft transition"
       >
-        🏆 You&apos;re #{rank} of {players_today} today — see the leaderboard
+        You&apos;re #{rank} of {players_today} today · see the leaderboard
       </Link>
 
       {listing_url && (
@@ -146,37 +160,38 @@ export function RevealScreen({
           href={listing_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-center text-sm font-medium text-ink underline decoration-line hover:decoration-ink"
+          className="tap-link text-center text-sm font-medium text-pub-bg"
         >
           See the original listing ↗
         </a>
       )}
+      {credit && <p className="text-center text-xs text-panel-2">{credit}</p>}
 
       <button
         onClick={handleShare}
-        className="w-full rounded-full border border-line text-ink font-semibold py-3 px-6 hover:border-ink transition"
+        className="w-full rounded-full border border-panel-rule text-pub-bg font-semibold py-3 px-6 hover:border-pub-bg transition"
       >
         Share result
       </button>
-      {shareStatus && <p className="text-xs text-muted text-center">{shareStatus}</p>}
+      {shareStatus && <p className="text-xs text-panel-2 text-center">{shareStatus}</p>}
 
       <NameEditor initial={reveal.display_name} />
 
-      <p className="text-center text-sm text-muted">
-        Next listing in <span className="font-semibold text-ink tabular-nums">{countdown}</span>
+      <p className="text-center text-sm text-panel-2">
+        Next listing in <span className="font-semibold text-pub-bg tabular-nums">{countdown}</span>
       </p>
 
       <ReminderToggle />
 
       <Link
         href="/play"
-        className="w-full rounded-full border border-line text-ink font-semibold py-3 text-center hover:border-ink transition"
+        className="w-full rounded-full border border-panel-rule text-pub-bg font-semibold py-3 text-center hover:border-pub-bg transition"
       >
         Keep playing — free play →
       </Link>
 
-      <div className="flex justify-center text-sm font-medium text-muted">
-        <Link href="/history" className="hover:text-ink transition">History</Link>
+      <div className="flex justify-center text-sm font-medium text-panel-2">
+        <Link href="/history" className="hover:text-pub-bg transition">History</Link>
       </div>
     </div>
   );
@@ -225,12 +240,12 @@ function NameEditor({ initial }: { initial: string | null }) {
           maxLength={20}
           placeholder="Your name"
           autoFocus
-          className="flex-1 rounded-full border border-line px-4 py-2 text-sm focus:outline-none focus:border-ink"
+          className="flex-1 rounded-full border border-panel-rule px-4 py-2 text-sm focus:outline-none focus:border-pub-bg"
         />
         <button
           onClick={save}
           disabled={saving}
-          className="rounded-full bg-ink text-paper px-4 text-sm font-medium disabled:opacity-50"
+          className="rounded-full bg-pub-bg text-pub-ink px-4 text-sm font-medium disabled:opacity-50"
         >
           {saving ? "…" : "Save"}
         </button>
@@ -239,9 +254,9 @@ function NameEditor({ initial }: { initial: string | null }) {
   }
 
   return (
-    <p className="text-center text-xs text-muted">
-      {name ? <>Playing as <span className="font-medium text-ink">{name}</span> · </> : "Leaderboard shows Anonymous · "}
-      <button onClick={() => setEditing(true)} className="underline hover:text-ink">
+    <p className="text-center text-xs text-panel-2">
+      {name ? <>Playing as <span className="font-medium text-pub-bg">{name}</span> · </> : "Leaderboard shows Anonymous · "}
+      <button onClick={() => setEditing(true)} className="underline hover:text-pub-bg">
         {name ? "change name" : "add a name"}
       </button>
     </p>

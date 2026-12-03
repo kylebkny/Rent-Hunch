@@ -1,13 +1,11 @@
 import Link from "next/link";
+import { todayET } from "@/lib/dates";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient as createAuthClient } from "@/lib/supabase/server";
 import { SITE_NAME } from "@/lib/brand";
 
 export const dynamic = "force-dynamic";
 
-function todayET(): string {
-  return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-}
 
 interface DailyRow {
   user_id: string;
@@ -62,27 +60,27 @@ export default async function LeaderboardPage() {
     <main className="flex flex-1 flex-col items-center px-4 py-12 gap-8 max-w-lg mx-auto w-full">
       <header className="text-center">
         <p className="eyebrow">{challenge ? `${SITE_NAME} #${challenge.edition}` : "Leaderboard"}</p>
-        <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-paper">Leaderboard</h1>
-        <Link href="/" className="mt-2 inline-block text-sm text-faint hover:text-paper transition">← Back to today</Link>
+        <h1 className="mt-3 text-h1 leading-none text-pub-ink">Leaderboard</h1>
+        <Link href="/" className="mt-2 inline-block text-sm text-pub-muted hover:text-pub-ink transition">← Back to today</Link>
       </header>
 
-      <section className="w-full rounded-3xl bg-paper text-ink p-6 shadow-2xl shadow-black/40">
+      <section className="w-full rounded-3xl bg-pub-ink text-pub-bg p-6 shadow-2xl shadow-pub-ink/15">
         <h2 className="eyebrow mb-4">Today</h2>
         {dailyRows.length === 0 ? (
-          <p className="text-sm text-muted">No guesses locked in yet today.</p>
+          <p className="text-sm text-panel-2">No guesses locked in yet today.</p>
         ) : (
-          <ol className="flex flex-col divide-y divide-line text-sm">
+          <ol className="flex flex-col divide-y divide-panel-rule text-sm">
             {dailyRows.map((row, i) => {
               const profile = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
               const isMe = myId != null && row.user_id === myId;
               return (
                 <li
                   key={i}
-                  className={`flex justify-between py-2.5 px-3 -mx-3 ${isMe ? "rounded-xl bg-success-bg" : ""}`}
+                  className={`flex justify-between py-2.5 px-3 -mx-3 ${isMe ? "rounded-xl bg-panel-soft" : ""}`}
                 >
-                  <span className={isMe ? "font-semibold text-ink" : "text-muted"}>
+                  <span className={isMe ? "font-semibold text-pub-bg" : "text-panel-2"}>
                     <span className="tabular-nums">{i + 1}.</span> {profile?.display_name ?? "Anonymous"}
-                    {isMe && <span className="text-success"> · you</span>}
+                    {isMe && <span className="text-pub-bg"> · you</span>}
                   </span>
                   <span className="font-semibold tabular-nums">{row.score} pts</span>
                 </li>
@@ -92,24 +90,24 @@ export default async function LeaderboardPage() {
         )}
       </section>
 
-      <section className="w-full rounded-3xl bg-paper text-ink p-6 shadow-2xl shadow-black/40">
+      <section className="w-full rounded-3xl bg-pub-ink text-pub-bg p-6 shadow-2xl shadow-pub-ink/15">
         <h2 className="eyebrow mb-4">All-time</h2>
         {!allTimeRows || allTimeRows.length === 0 ? (
-          <p className="text-sm text-muted">No players yet.</p>
+          <p className="text-sm text-panel-2">No players yet.</p>
         ) : (
-          <ol className="flex flex-col divide-y divide-line text-sm">
+          <ol className="flex flex-col divide-y divide-panel-rule text-sm">
             {(allTimeRows as AllTimeRow[]).map((row, i) => {
               const isMe = myId != null && row.user_id === myId;
               return (
                 <li
                   key={row.user_id}
-                  className={`flex justify-between py-2.5 px-3 -mx-3 ${isMe ? "rounded-xl bg-success-bg" : ""}`}
+                  className={`flex justify-between py-2.5 px-3 -mx-3 ${isMe ? "rounded-xl bg-panel-soft" : ""}`}
                 >
-                  <span className={isMe ? "font-semibold text-ink" : "text-muted"}>
+                  <span className={isMe ? "font-semibold text-pub-bg" : "text-panel-2"}>
                     <span className="tabular-nums">{i + 1}.</span> {row.display_name ?? "Anonymous"}
-                    {isMe && <span className="text-success"> · you</span>}
+                    {isMe && <span className="text-pub-bg"> · you</span>}
                     {row.streak_count > 0 && (
-                      <span className="text-success"> · {row.streak_count}🔥</span>
+                      <span className="text-pub-bg"> · {row.streak_count}-day streak</span>
                     )}
                   </span>
                   <span className="font-semibold tabular-nums">{row.total_score} pts</span>

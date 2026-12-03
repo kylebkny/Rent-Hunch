@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
+import { todayET } from "@/lib/dates";
 import { isAdmin } from "@/lib/admin-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { formatBedsBaths } from "@/lib/listing-options";
+import { queueHealth } from "@/lib/queue/run";
+import { describeDbError } from "@/lib/db-error";
 
-function todayET(): string {
-  return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-}
 
 export async function GET() {
   if (!(await isAdmin())) {
@@ -22,27 +22,41 @@ export async function GET() {
 
   const { data: todayChallenge } = await admin
     .from("daily_challenges")
-    .select("id")
+    .select("id, listing_id, listings(neighborhood, beds, baths, actual_rent)")
     .eq("challenge_date", today)
     .maybeSingle();
 
-  // Featurable listings not yet scheduled/used — the pool we can auto-fill from.
-  const { count: poolCount } = await admin
-    .from("listings")
-    .select("id", { count: "exact", head: true })
-    .eq("status", "active")
-    .eq("review_status", "ready")
-    .eq("is_off_market", true);
+  // Featurable listings not yet scheduled/used — the pool the queue fills from.
+  const health = await queueHealth(admin, today);
+  const poolCount = health.featurable;
 
   const scheduledCount = scheduled?.length ?? 0;
   // Days of content on hand: today (if set) + future scheduled + the ready pool.
-  const runwayDays = (todayChallenge ? 1 : 0) + scheduledCount + (poolCount ?? 0);
+  const runwayDays = (todayChallenge ? 1 : 0) + scheduledCount + poolCount;
+
+  const todayListing = todayChallenge
+    ? Array.isArray(todayChallenge.listings)
+      ? todayChallenge.listings[0]
+      : todayChallenge.listings
+    : null;
 
   return NextResponse.json({
     today,
     has_today: !!todayChallenge,
-    pool_count: poolCount ?? 0,
+    pool_count: poolCount,
     runway_days: runwayDays,
+    days_queued: health.days_queued,
+    attention: health.attention,
+    // Today's featured listing, so the admin can jump straight to editing
+    // it (e.g. to fix a missing geocode) without hunting through the list.
+    today_listing: todayChallenge
+      ? {
+          listing_id: todayChallenge.listing_id,
+          label: todayListing
+            ? `${todayListing.neighborhood} · ${formatBedsBaths(todayListing.beds, todayListing.baths)} · $${todayListing.actual_rent.toLocaleString()}`
+            : "—",
+        }
+      : null,
     scheduled: (scheduled ?? []).map((s) => {
       const l = Array.isArray(s.listings) ? s.listings[0] : s.listings;
       return {
@@ -80,14 +94,20 @@ export async function POST(request: Request) {
 
   const { data: listing } = await admin
     .from("listings")
-    .select("is_off_market")
+    .select("is_off_market, permission_received, removed_at")
     .eq("id", listing_id)
     .maybeSingle();
   if (!listing) {
     return NextResponse.json({ error: "Listing not found" }, { status: 404 });
   }
-  if (!listing.is_off_market) {
-    return NextResponse.json({ error: "Listing is still on-market" }, { status: 409 });
+  if (listing.removed_at) {
+    return NextResponse.json({ error: "Listing was taken down" }, { status: 409 });
+  }
+  if (!listing.is_off_market && !listing.permission_received) {
+    return NextResponse.json(
+      { error: "Listing is still on-market and has no broker permission" },
+      { status: 409 }
+    );
   }
 
   const { data: existingChallenge } = await admin
@@ -104,7 +124,8 @@ export async function POST(request: Request) {
     .insert({ challenge_date, listing_id });
   if (error) {
     const status = error.code === "23505" ? 409 : 500;
-    const msg = status === 409 ? "That date is already scheduled" : "Could not schedule";
+    const msg =
+      status === 409 ? "That date is already scheduled" : describeDbError(error, "Could not schedule");
     return NextResponse.json({ error: msg }, { status });
   }
 

@@ -1,39 +1,57 @@
 @import "tailwindcss";
 
+/*
+ * resios.co public palette (Leasing OS app/globals.css, .pub scope).
+ * Cream page, black panels, ink text. Gold is only for small accents,
+ * focus rings and tappable cues — never prices, never decoration.
+ * Warmer/colder is shown with ink weight (WarmthMeter), not color.
+ */
 :root {
-  /* resios.co palette: black canvas, white cards, ink-navy actions,
-     green reserved for positive/correct states. */
-  --color-black: #000000;
-  --color-ink: #0f1420;
-  --color-ink-soft: #1b2230;
-  --color-paper: #ffffff;
-  --color-mist: #f6f7f9;
-  --color-line: #e6e8ec;
-  --color-muted: #6b7280;
-  --color-faint: #9ca3af;
-  --color-success: #16a34a;
-  --color-success-bg: #dcfce7;
+  --pub-bg: #f3f1ec;
+  --pub-ink: #151513;
+  --pub-body: #55534d;
+  --pub-muted: #6e6c66;
+  --pub-rule: #d9d6ce;
+  --pub-field: #b9b5ab;
+  --pub-img: #dedbd3;
+  --pub-gold: #9a5f24;
 
-  --background: var(--color-black);
-  --foreground: var(--color-paper);
+  /* Inside black panels */
+  --panel-text: #f3f1ec;
+  --panel-2: #a9a59c;
+  --panel-rule: #34332f;
+  --panel-soft: #201f1c;
+  --pub-bg-soft: #e2ded5;
+
+  --background: var(--pub-bg);
+  --foreground: var(--pub-ink);
 }
 
 @theme inline {
-  --color-black: var(--color-black);
-  --color-ink: var(--color-ink);
-  --color-ink-soft: var(--color-ink-soft);
-  --color-paper: var(--color-paper);
-  --color-mist: var(--color-mist);
-  --color-line: var(--color-line);
-  --color-muted: var(--color-muted);
-  --color-faint: var(--color-faint);
-  --color-success: var(--color-success);
-  --color-success-bg: var(--color-success-bg);
+  --color-pub-bg: var(--pub-bg);
+  --color-pub-bg-soft: var(--pub-bg-soft);
+  --color-pub-ink: var(--pub-ink);
+  --color-pub-body: var(--pub-body);
+  --color-pub-muted: var(--pub-muted);
+  --color-pub-rule: var(--pub-rule);
+  --color-pub-field: var(--pub-field);
+  --color-pub-img: var(--pub-img);
+  --color-gold: var(--pub-gold);
+  --color-panel-2: var(--panel-2);
+  --color-panel-rule: var(--panel-rule);
+  --color-panel-soft: var(--panel-soft);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
 
-  --font-sans: var(--font-inter);
+  --font-sans: var(--font-instrument-sans);
+  --font-serif: var(--font-instrument-serif);
   --font-mono: var(--font-plex-mono);
+
+  /* Type scale */
+  --text-display: clamp(40px, 5.4vw, 76px);
+  --text-h1: clamp(34px, 4.2vw, 56px);
+  --text-h2: clamp(28px, 3vw, 40px);
+  --text-h3: clamp(21px, 1.9vw, 26px);
 }
 
 body {
@@ -43,15 +61,41 @@ body {
   /* Clear the iOS status bar / notch and home indicator. */
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
+  accent-color: var(--pub-gold);
 }
 
-/* Uppercase letter-spaced eyebrow label, matching resios.co section kickers. */
+/* Headings are serif; everything else is Instrument Sans. */
+h1,
+h2,
+.font-display {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+/* Gold focus ring everywhere — the one tappable cue we always show. */
+:focus-visible {
+  outline: 2px solid var(--pub-gold);
+  outline-offset: 2px;
+}
+
+/* Links read as tappable through a thin gold underline. */
+.tap-link {
+  text-decoration: underline;
+  text-decoration-color: var(--pub-gold);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+/* Uppercase letter-spaced kicker. Inherits the surrounding text color so
+   it works on cream and on black panels alike. */
 .eyebrow {
   text-transform: uppercase;
   letter-spacing: 0.14em;
   font-size: 0.72rem;
   font-weight: 600;
-  color: var(--color-faint);
+  font-family: var(--font-sans);
+  opacity: 0.62;
 }
 
 @keyframes stamp-pop {

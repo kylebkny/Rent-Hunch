@@ -5,7 +5,8 @@ import Link from "next/link";
 import { GameCard } from "@/components/GameCard";
 import { Confetti } from "@/components/Confetti";
 import { useCountUp } from "@/lib/useCountUp";
-import { guessTrailEmoji, bandEmoji, MAX_POSSIBLE_SCORE } from "@/lib/scoring";
+import { MAX_POSSIBLE_SCORE } from "@/lib/scoring";
+import { WarmthMeter } from "@/components/WarmthMeter";
 import { sfx } from "@/lib/sound";
 import { buzz } from "@/lib/haptics";
 import type { GuessAttempt, ListingClues } from "@/lib/types";
@@ -14,6 +15,8 @@ interface Round {
   listing_id: string;
   clues: ListingClues;
   photos: string[];
+  slider_max: number;
+  credit: string | null;
 }
 
 interface Result {
@@ -22,6 +25,8 @@ interface Result {
   best_guess: number;
   guesses: GuessAttempt[];
   listing_url: string | null;
+  rent_label: string;
+  credit: string | null;
 }
 
 type Status = "loading" | "error" | "playing" | "revealed";
@@ -76,6 +81,8 @@ export function FreePlay() {
           best_guess: data.best_guess,
           guesses: nextAttempts,
           listing_url: data.listing_url ?? null,
+          rent_label: data.rent_label ?? "Listed rent",
+          credit: data.credit ?? null,
         });
         setStatus("revealed");
       }
@@ -85,14 +92,14 @@ export function FreePlay() {
   }
 
   if (status === "loading") {
-    return <p className="text-center text-faint">Pulling a listing…</p>;
+    return <p className="text-center text-pub-muted">Pulling a listing…</p>;
   }
 
   if (status === "error") {
     return (
-      <div className="w-full max-w-md mx-auto rounded-3xl bg-paper text-ink p-8 text-center flex flex-col gap-3 shadow-2xl shadow-black/40">
+      <div className="w-full max-w-md mx-auto rounded-3xl bg-pub-ink text-pub-bg p-8 text-center flex flex-col gap-3 shadow-2xl shadow-pub-ink/15">
         <p className="text-4xl">🗂️</p>
-        <p className="text-muted">No listings are available for freeplay yet. Check back once more have been played or added.</p>
+        <p className="text-panel-2">No listings are available for freeplay yet. Check back once more have been played or added.</p>
         <Link href="/" className="text-sm font-medium underline">Back to the daily</Link>
       </div>
     );
@@ -111,6 +118,8 @@ export function FreePlay() {
         attempts={attempts}
         onSubmit={handleSubmit}
         submitting={submitting}
+        sliderMax={round.slider_max}
+        credit={round.credit}
       />
     );
   }
@@ -119,7 +128,7 @@ export function FreePlay() {
 }
 
 function FreeplayReveal({ result, onAnother }: { result: Result; onAnother: () => void }) {
-  const { score, actual_rent, best_guess, guesses, listing_url } = result;
+  const { score, actual_rent, best_guess, guesses, listing_url, rent_label, credit } = result;
   const displayScore = useCountUp(score, 900);
   const displayRent = useCountUp(actual_rent, 1000);
   const bands = guesses.map((g) => g.band);
@@ -134,13 +143,13 @@ function FreeplayReveal({ result, onAnother }: { result: Result; onAnother: () =
   }, []);
 
   return (
-    <div className="w-full max-w-md mx-auto flex flex-col gap-5 rounded-3xl bg-paper text-ink p-6 shadow-2xl shadow-black/40">
+    <div className="w-full max-w-md mx-auto flex flex-col gap-5 rounded-3xl bg-pub-ink text-pub-bg p-6 shadow-2xl shadow-pub-ink/15">
       {celebrate && <Confetti />}
       <p className="eyebrow text-center">Free play</p>
 
-      <div className="flex items-center justify-center overflow-hidden rounded-2xl bg-mist py-8">
-        <div className="animate-stamp-pop inline-block border-[3px] border-ink bg-paper px-7 py-3">
-          <div className="eyebrow text-center !text-ink mb-0.5">Actual rent</div>
+      <div className="flex items-center justify-center overflow-hidden rounded-2xl bg-panel-soft py-8">
+        <div className="animate-stamp-pop inline-block border-[3px] border-pub-bg bg-pub-ink px-7 py-3">
+          <div className="eyebrow text-center mb-0.5">{rent_label}</div>
           <div className="text-4xl font-bold tracking-tight text-center tabular-nums whitespace-nowrap">
             ${displayRent.toLocaleString()}
           </div>
@@ -148,25 +157,26 @@ function FreeplayReveal({ result, onAnother }: { result: Result; onAnother: () =
       </div>
 
       <div className="flex flex-col items-center gap-2">
-        <div
-          className="inline-flex items-baseline gap-2 rounded-full px-4 py-1.5"
-          style={{ backgroundColor: "var(--color-success-bg)", color: "var(--color-success)" }}
-        >
+        <div className="inline-flex items-baseline gap-2 rounded-full border border-panel-rule px-4 py-1.5">
           <span className="text-2xl font-bold tabular-nums">{displayScore}</span>
           <span className="text-sm font-medium">/ {MAX_POSSIBLE_SCORE} pts</span>
         </div>
-        <div className="text-2xl tracking-widest">{guessTrailEmoji(bands)}</div>
-        <p className="text-sm text-muted">
-          Best guess <span className="font-semibold text-ink tabular-nums">${best_guess.toLocaleString()}</span>{" "}
+        <div className="flex items-end gap-3" aria-label="Your guesses, warmest heaviest">
+          {bands.map((b, i) => (
+            <WarmthMeter key={i} band={b} className="h-6 [&>span]:w-[5px]" />
+          ))}
+        </div>
+        <p className="text-sm text-panel-2">
+          Best guess <span className="font-semibold text-pub-bg tabular-nums">${best_guess.toLocaleString()}</span>{" "}
           · <span className="tabular-nums">${offBy.toLocaleString()}</span> ({offPct}%) off
         </p>
       </div>
 
       <div className="flex flex-col gap-1.5">
         {guesses.map((g, i) => (
-          <div key={i} className="flex items-center justify-between text-sm text-muted">
+          <div key={i} className="flex items-center justify-between text-sm text-panel-2">
             <span className="tabular-nums">Guess {i + 1}: ${g.amount.toLocaleString()}</span>
-            <span>{bandEmoji(g.band)}</span>
+            <WarmthMeter band={g.band} />
           </div>
         ))}
       </div>
@@ -176,19 +186,20 @@ function FreeplayReveal({ result, onAnother }: { result: Result; onAnother: () =
           href={listing_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-center text-sm font-medium text-ink underline decoration-line hover:decoration-ink"
+          className="tap-link text-center text-sm font-medium text-pub-bg"
         >
           See the original listing ↗
         </a>
       )}
+      {credit && <p className="text-center text-xs text-panel-2">{credit}</p>}
 
       <button
         onClick={onAnother}
-        className="w-full rounded-full bg-ink text-paper font-semibold py-3.5 px-6 hover:bg-ink-soft transition"
+        className="w-full rounded-full bg-pub-bg text-pub-ink font-semibold py-3.5 px-6 hover:bg-pub-bg-soft transition"
       >
         Play another
       </button>
-      <Link href="/" className="text-center text-sm font-medium text-muted hover:text-ink transition">
+      <Link href="/" className="text-center text-sm font-medium text-panel-2 hover:text-pub-bg transition">
         Back to today&apos;s daily
       </Link>
     </div>

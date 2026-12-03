@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
+import { todayET } from "@/lib/dates";
+import { creditLine } from "@/lib/credit";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getMaxFeaturedRent } from "@/lib/listings-pool";
+import { computeSliderMax } from "@/lib/guess-slider";
 import type { ListingClues } from "@/lib/types";
 
-function todayET(): string {
-  return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-}
 
 /**
  * Serves a random listing for freeplay — no streak/leaderboard, just for fun.
@@ -25,12 +26,13 @@ export async function GET() {
     .from("listings")
     .select("id")
     .eq("is_off_market", true)
-    .eq("review_status", "ready");
+    .eq("review_status", "ready")
+    .is("removed_at", null);
   if (todayChallenge?.listing_id) {
     idQuery = idQuery.neq("id", todayChallenge.listing_id);
   }
 
-  const { data: ids } = await idQuery;
+  const [{ data: ids }, maxFeaturedRent] = await Promise.all([idQuery, getMaxFeaturedRent(admin)]);
   if (!ids || ids.length === 0) {
     return NextResponse.json({ error: "No listings available for freeplay yet" }, { status: 404 });
   }
@@ -39,7 +41,7 @@ export async function GET() {
 
   const { data: listing, error } = await admin
     .from("listings")
-    .select("id, neighborhood, city, beds, baths, sqft, amenities, transit, nearby, photos")
+    .select("id, neighborhood, city, beds, baths, sqft, amenities, transit, nearby, photos, listing_brokerage")
     .eq("id", pick)
     .single();
 
@@ -62,5 +64,7 @@ export async function GET() {
     listing_id: listing.id,
     clues,
     photos: Array.isArray(listing.photos) ? listing.photos : [],
+    credit: creditLine(listing.listing_brokerage),
+    slider_max: computeSliderMax(maxFeaturedRent),
   });
 }

@@ -6,53 +6,67 @@ export interface ShareData {
   score: number;
   bands: WarmthBand[];
   guessesUsed: number;
+  /** Round-0 clues (already public in the game); never the rent. */
+  neighborhood?: string;
+  beds?: number;
 }
 
-const SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif";
+// Warmer = taller block. Monochrome on purpose: no traffic-light colors.
+const BLOCK: Record<WarmthBand, string> = {
+  cold: "▂",
+  warm: "▄",
+  close: "▆",
+  veryClose: "█",
+  exact: "█",
+};
 
-// Warmth as temperature (hot→cold), our own identity — not Wordle's grid.
-function warmthColor(band: WarmthBand): string {
-  if (band === "exact" || band === "veryClose") return "#16a34a"; // hot / on it
-  if (band === "close" || band === "warm") return "#e08a2b"; // warm (orange, not Wordle yellow)
-  return "#b4432e"; // cold (rust)
+const HEIGHT: Record<WarmthBand, number> = { cold: 0.3, warm: 0.5, close: 0.75, veryClose: 1, exact: 1 };
+
+// Brand palette (resios.co .pub scope).
+const BG = "#f3f1ec";
+const INK = "#151513";
+const MUTED = "#6e6c66";
+const RULE = "#d9d6ce";
+const GOLD = "#9a5f24";
+
+function beds(n: number): string {
+  return n === 0 ? "Studio" : `${n} bed`;
 }
 
-function warmthCircle(band: WarmthBand): string {
-  if (band === "exact" || band === "veryClose") return "🟢";
-  if (band === "close" || band === "warm") return "🟠";
-  return "🔴";
-}
-
-// Non-spoiling text: warmth circles + score, no actual rent.
-export function buildShareText({ edition, score, bands, guessesUsed }: ShareData): string {
-  const trail = (bands.length ? bands : (["cold"] as WarmthBand[])).map(warmthCircle).join("");
+/**
+ * The shareable result line. Non-spoiling: warmth blocks, score and the
+ * round-0 clue, never the rent.
+ *
+ *   What's the Rent #42
+ *   Bushwick · 1 bed
+ *   ▂▄▆█ 912/1000 in 4 guesses
+ *   game.resios.co
+ */
+export function buildShareText({ edition, score, bands, guessesUsed, neighborhood, beds: b }: ShareData): string {
+  const trail = (bands.length ? bands : (["cold"] as WarmthBand[])).map((x) => BLOCK[x]).join("");
   const g = guessesUsed === 1 ? "1 guess" : `${guessesUsed} guesses`;
-  return `${SITE_NAME} #${edition}\n${trail}  ${score}/${MAX_POSSIBLE_SCORE} in ${g}\ngame.resios.co`;
+  const clue = neighborhood ? `${neighborhood}${b != null ? ` · ${beds(b)}` : ""}` : null;
+  return [`${SITE_NAME} #${edition}`, clue, `${trail} ${score}/${MAX_POSSIBLE_SCORE} in ${g}`, "game.resios.co"]
+    .filter(Boolean)
+    .join("\n");
 }
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+function cssFont(varName: string, fallback: string): string {
+  if (typeof document === "undefined") return fallback;
+  const v = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+  return v || fallback;
 }
 
-/** Hand-drawn-ish apartment facade — the game's real-estate motif. */
+/** Thin-line apartment facade, the game's motif. */
 function drawBuilding(ctx: CanvasRenderingContext2D, cx: number, top: number, w: number, h: number) {
   const left = cx - w / 2;
   const right = cx + w / 2;
   const bottom = top + h;
   const roofY = top + h * 0.16;
-
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 5;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 4;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-
-  // Silhouette with a slight peak.
   ctx.beginPath();
   ctx.moveTo(left, bottom);
   ctx.lineTo(left, roofY);
@@ -60,14 +74,11 @@ function drawBuilding(ctx: CanvasRenderingContext2D, cx: number, top: number, w:
   ctx.lineTo(right, roofY);
   ctx.lineTo(right, bottom);
   ctx.stroke();
-
-  // Ground line.
   ctx.beginPath();
   ctx.moveTo(left - 34, bottom);
   ctx.lineTo(right + 34, bottom);
   ctx.stroke();
 
-  // Windows (3×3), a few "lit" in ledger-green.
   const cols = 3;
   const rows = 3;
   const marginX = w * 0.16;
@@ -77,25 +88,15 @@ function drawBuilding(ctx: CanvasRenderingContext2D, cx: number, top: number, w:
   const gapY = h * 0.07;
   const winW = (w - marginX * 2 - gapX * (cols - 1)) / cols;
   const winH = (gridBottom - gridTop - gapY * (rows - 1)) / rows;
-
+  ctx.lineWidth = 2.5;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const x = left + marginX + c * (winW + gapX);
-      const y = gridTop + r * (winH + gapY);
-      if ((r + c) % 2 === 0) {
-        ctx.fillStyle = "rgba(92,138,114,0.55)";
-        ctx.fillRect(x, y, winW, winH);
-      }
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 3;
-      ctx.strokeRect(x, y, winW, winH);
+      ctx.strokeRect(left + marginX + c * (winW + gapX), gridTop + r * (winH + gapY), winW, winH);
     }
   }
-
-  // Door.
   const doorW = w * 0.17;
   const doorH = h * 0.19;
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 3;
   ctx.strokeRect(cx - doorW / 2, bottom - doorH, doorW, doorH);
 }
 
@@ -107,67 +108,77 @@ export async function renderResultCard(data: ShareData): Promise<Blob | null> {
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  ctx.fillStyle = "#000000";
-  ctx.fillRect(0, 0, size, size);
-  ctx.strokeStyle = "#1b2230";
-  ctx.lineWidth = 2;
-  roundRect(ctx, 40, 40, size - 80, size - 80, 44);
-  ctx.stroke();
+  const serif = cssFont("--font-instrument-serif", "Georgia, serif");
+  const sans = cssFont("--font-instrument-sans", "-apple-system, Helvetica, sans-serif");
+  if (document.fonts?.ready) await document.fonts.ready;
 
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, size, size);
   ctx.textAlign = "center";
 
-  // Wordmark + edition (editorial, uppercase).
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `800 62px ${SANS}`;
-  ctx.fillText(SITE_NAME.toUpperCase(), size / 2, 175);
-  ctx.fillStyle = "#9ca3af";
-  ctx.font = `600 38px ${SANS}`;
-  ctx.fillText(`#${data.edition}`, size / 2, 230);
+  ctx.fillStyle = MUTED;
+  ctx.font = `600 30px ${sans}`;
+  ctx.fillText(`DAILY NYC RENT GAME · #${data.edition}`, size / 2, 120);
+  ctx.fillStyle = INK;
+  ctx.font = `400 92px ${serif}`;
+  ctx.fillText(SITE_NAME, size / 2, 215);
 
-  // Building motif — the real-estate identity.
-  drawBuilding(ctx, size / 2, 285, 300, 300);
+  drawBuilding(ctx, size / 2, 270, 240, 250);
 
-  // Score.
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `800 128px ${SANS}`;
-  ctx.fillText(String(data.score), size / 2, 745);
-  ctx.fillStyle = "#9ca3af";
-  ctx.font = `600 40px ${SANS}`;
-  const g = data.guessesUsed === 1 ? "1 guess" : `${data.guessesUsed} guesses`;
-  ctx.fillText(`/ ${MAX_POSSIBLE_SCORE} pts · in ${g}`, size / 2, 805);
-
-  // Warmth as rounded pills (temperature read, not a Wordle grid).
-  const bands = data.bands.length ? data.bands : (["cold"] as WarmthBand[]);
-  const pw = bands.length > 4 ? 120 : 140;
-  const ph = 44;
-  const gap = 22;
-  const totalW = bands.length * pw + (bands.length - 1) * gap;
-  let x = (size - totalW) / 2;
-  const y = 860;
-  for (const band of bands) {
-    ctx.fillStyle = warmthColor(band);
-    roundRect(ctx, x, y, pw, ph, ph / 2);
-    ctx.fill();
-    x += pw + gap;
+  if (data.neighborhood) {
+    ctx.fillStyle = MUTED;
+    ctx.font = `500 34px ${sans}`;
+    ctx.fillText(
+      `${data.neighborhood}${data.beds != null ? ` · ${beds(data.beds)}` : ""}`,
+      size / 2,
+      585
+    );
   }
 
-  // Footer CTA.
-  ctx.fillStyle = "#5c8a72";
-  ctx.font = `700 40px ${SANS}`;
-  ctx.fillText("game.resios.co", size / 2, 985);
+  ctx.fillStyle = INK;
+  ctx.font = `400 150px ${serif}`;
+  ctx.fillText(String(data.score), size / 2, 745);
+  ctx.fillStyle = MUTED;
+  ctx.font = `500 34px ${sans}`;
+  const g = data.guessesUsed === 1 ? "1 guess" : `${data.guessesUsed} guesses`;
+  ctx.fillText(`of ${MAX_POSSIBLE_SCORE} · in ${g}`, size / 2, 800);
+
+  // Warmth bars: taller and solid when warmer.
+  const bands = data.bands.length ? data.bands : (["cold"] as WarmthBand[]);
+  const barW = 26;
+  const gap = 18;
+  const maxH = 70;
+  const totalW = bands.length * barW + (bands.length - 1) * gap;
+  let x = (size - totalW) / 2;
+  const base = 910;
+  for (const band of bands) {
+    const h = maxH * HEIGHT[band];
+    ctx.fillStyle = band === "exact" ? GOLD : INK;
+    ctx.fillRect(x, base - h, barW, h);
+    x += barW + gap;
+  }
+
+  ctx.strokeStyle = RULE;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(140, 950);
+  ctx.lineTo(size - 140, 950);
+  ctx.stroke();
+
+  ctx.fillStyle = INK;
+  ctx.font = `600 36px ${sans}`;
+  ctx.fillText("game.resios.co", size / 2, 1010);
 
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
 }
 
-export async function shareResult(data: ShareData): Promise<"shared" | "downloaded" | "failed"> {
+export async function shareResult(data: ShareData): Promise<"shared" | "copied" | "downloaded" | "failed"> {
   const text = buildShareText(data);
   const blob = await renderResultCard(data);
 
   if (blob) {
     const file = new File([blob], "whats-the-rent.png", { type: "image/png" });
-    const nav = navigator as Navigator & {
-      canShare?: (data: { files: File[] }) => boolean;
-    };
+    const nav = navigator as Navigator & { canShare?: (data: { files: File[] }) => boolean };
     if (nav.canShare?.({ files: [file] }) && navigator.share) {
       try {
         await navigator.share({ files: [file], title: SITE_NAME, text });
@@ -183,8 +194,16 @@ export async function shareResult(data: ShareData): Promise<"shared" | "download
       await navigator.share({ title: SITE_NAME, text });
       return "shared";
     } catch {
-      // Fall through to download.
+      // Fall through.
     }
+  }
+
+  // Desktop: the text line is what people paste into chats.
+  try {
+    await navigator.clipboard.writeText(text);
+    return "copied";
+  } catch {
+    // Fall through to download.
   }
 
   if (blob) {
@@ -196,6 +215,5 @@ export async function shareResult(data: ShareData): Promise<"shared" | "download
     URL.revokeObjectURL(url);
     return "downloaded";
   }
-
   return "failed";
 }

@@ -4,7 +4,7 @@
 export const BOROUGHS = ["Brooklyn", "Manhattan", "Queens", "Bronx", "Staten Island"];
 
 export const BROOKLYN_NEIGHBORHOODS = [
-  "Williamsburg", "Greenpoint", "Bushwick", "Bedford-Stuyvesant", "Bed-Stuy",
+  "Williamsburg", "East Williamsburg", "Greenpoint", "Bushwick", "Bedford-Stuyvesant",
   "Clinton Hill", "Fort Greene", "Prospect Heights", "Crown Heights",
   "Park Slope", "Gowanus", "Carroll Gardens", "Cobble Hill", "Boerum Hill",
   "Downtown Brooklyn", "Brooklyn Heights", "DUMBO", "Vinegar Hill",
@@ -12,7 +12,8 @@ export const BROOKLYN_NEIGHBORHOODS = [
   "Kensington", "Windsor Terrace", "Sunset Park", "Bay Ridge", "Bensonhurst",
   "Borough Park", "Dyker Heights", "Red Hook", "Sheepshead Bay",
   "Brighton Beach", "Coney Island", "Canarsie", "Brownsville", "East New York",
-  "Marine Park", "Flatlands",
+  "Marine Park", "Flatlands", "Gravesend", "Midwood", "Madison", "Ocean Hill",
+  "Cypress Hills", "Greenwood Heights", "South Slope",
 ];
 
 export const MANHATTAN_NEIGHBORHOODS = [
@@ -27,8 +28,39 @@ export const MANHATTAN_NEIGHBORHOODS = [
   "Roosevelt Island",
 ];
 
+// Brooklyn and Manhattan are the focus, but the game isn't limited to them —
+// these round out the other boroughs so an Astoria or Staten Island listing
+// (imported or EXR-synced) gets the same reliable neighborhood match as a
+// Brooklyn one, instead of depending on page copy happening to say "in X,
+// Borough" verbatim. Queens/Bronx names mirror lib/exr/scraper.ts's own list
+// so the two ingestion paths agree on spelling; EXR doesn't cover Staten
+// Island at all, so that list is sourced independently.
+export const QUEENS_NEIGHBORHOODS = [
+  "Astoria", "Long Island City", "Flushing", "Jackson Heights", "Forest Hills",
+  "Jamaica", "Bayside", "Sunnyside", "Woodside", "Corona", "Elmhurst",
+  "Rego Park", "Maspeth", "Glendale", "Middle Village", "Ridgewood",
+  "Ozone Park", "Richmond Hill", "South Ozone Park", "Springfield Gardens",
+];
+
+export const BRONX_NEIGHBORHOODS = [
+  "South Bronx", "Fordham", "Riverdale", "Pelham", "Mott Haven",
+  "Concourse", "Tremont", "Belmont", "Norwood", "Port Morris", "Melrose",
+  "Unionport",
+];
+
+export const STATEN_ISLAND_NEIGHBORHOODS = [
+  "St. George", "Stapleton", "Tompkinsville", "New Brighton", "West Brighton",
+  "Great Kills", "Tottenville", "New Dorp", "Port Richmond",
+];
+
 // Combined list for the neighborhood typeahead.
-export const NYC_NEIGHBORHOODS = [...BROOKLYN_NEIGHBORHOODS, ...MANHATTAN_NEIGHBORHOODS];
+export const NYC_NEIGHBORHOODS = [
+  ...BROOKLYN_NEIGHBORHOODS,
+  ...MANHATTAN_NEIGHBORHOODS,
+  ...QUEENS_NEIGHBORHOODS,
+  ...BRONX_NEIGHBORHOODS,
+  ...STATEN_ISLAND_NEIGHBORHOODS,
+];
 
 export const AMENITY_OPTIONS = [
   "Dishwasher", "In-unit Laundry", "Laundry in Building", "Elevator",

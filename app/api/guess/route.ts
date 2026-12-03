@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { creditLine, rentLabel } from "@/lib/credit";
 import { createClient as createAuthClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { computeScore, hintFor, MAX_GUESSES } from "@/lib/scoring";
@@ -51,7 +52,7 @@ export async function POST(request: Request) {
 
   const { data: challenge, error: challengeError } = await admin
     .from("daily_challenges")
-    .select("id, edition, challenge_date, listings(actual_rent, listing_url, exr_listing_url)")
+    .select("id, edition, challenge_date, listings(actual_rent, listing_url, exr_listing_url, listing_brokerage, rent_kind, removed_at)")
     .eq("id", challenge_id)
     .maybeSingle();
   if (challengeError || !challenge) {
@@ -62,16 +63,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Challenge is missing its listing" }, { status: 500 });
   }
   const actualRent = listing.actual_rent;
-  const listingUrl = listing.listing_url ?? listing.exr_listing_url ?? null;
+  // A taken-down listing keeps its rent and scores, but no link back to it.
+  const listingUrl = listing.removed_at ? null : listing.listing_url ?? listing.exr_listing_url ?? null;
 
   // In-progress guesses so far.
   const { data: state } = await admin
     .from("game_state")
-    .select("guesses")
+    .select("guesses, hint")
     .eq("user_id", user.id)
     .eq("challenge_id", challenge_id)
     .maybeSingle();
   const prior: GuessAttempt[] = Array.isArray(state?.guesses) ? (state!.guesses as GuessAttempt[]) : [];
+  // Spending the hint token costs the same multiplier tier as finishing one
+  // guess-round later — reuse lib/scoring.ts's existing tiers rather than a
+  // new penalty scale, by just scoring against guessesUsed + 1.
+  const hintTokenUsed = !!state?.hint;
 
   const hint = hintFor(guess_amount, actualRent);
   const attempt: GuessAttempt = { amount: guess_amount, direction: hint.direction, band: hint.band };
@@ -94,7 +100,7 @@ export async function POST(request: Request) {
     Math.abs(g.amount - actualRent) < Math.abs(best - actualRent) ? g.amount : best,
     guesses[0].amount
   );
-  const score = computeScore(bestGuess, actualRent, guessesUsed);
+  const score = computeScore(bestGuess, actualRent, hintTokenUsed ? guessesUsed + 1 : guessesUsed);
 
   const { error: insertError } = await admin.from("guesses").insert({
     user_id: user.id,
@@ -146,6 +152,8 @@ export async function POST(request: Request) {
     streak: newStreak,
     display_name: displayName,
     listing_url: listingUrl,
+    rent_label: rentLabel(listing.rent_kind),
+    credit: creditLine(listing.listing_brokerage),
     rank,
     players_today: playersToday,
   };

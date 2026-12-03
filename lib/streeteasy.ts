@@ -13,7 +13,8 @@
  *      from their own browser when the fetch is blocked.
  */
 
-import { AMENITY_OPTIONS, NYC_NEIGHBORHOODS } from "@/lib/listing-options";
+import { AMENITY_OPTIONS } from "@/lib/listing-options";
+import { canonicalNeighborhood, neighborhoodTerms } from "@/lib/neighborhood-canon";
 
 export interface StreetEasyUrlParts {
   /** Street address recovered from the slug, e.g. "119 North 11 Street". */
@@ -35,6 +36,8 @@ export interface StreetEasyListingFields {
   borough: string | null;
   amenities: string[];
   photos: string[];
+  /** Listing brokerage as the page credits it ("Listing by …"), if found. */
+  brokerage: string | null;
 }
 
 const BOROUGH_SLUGS: Record<string, string> = {
@@ -96,7 +99,11 @@ export function parseStreetEasyUrl(rawUrl: string): StreetEasyUrlParts | null {
   const empty: StreetEasyUrlParts = { address: null, unit: null, borough: null, canonicalUrl };
   if (segments[0] !== "building") return empty;
 
-  const buildingSlug = segments[1] ?? "";
+  // StreetEasy slugs are usually hyphen-separated, but the borough token is
+  // sometimes underscore-separated instead (e.g. "…-new_york" rather than
+  // "…-new-york"). Normalize so both the borough match below and
+  // titleCaseSlug's word-splitting treat it the same way.
+  const buildingSlug = (segments[1] ?? "").replace(/_/g, "-");
   const unitSlug = segments[2] ?? "";
 
   // Trailing borough token, when present, is not part of the street address.
@@ -238,6 +245,7 @@ export function parseListingHtml(html: string): StreetEasyListingFields {
     borough: null,
     amenities: [],
     photos: [],
+    brokerage: null,
   };
 
   // 1. Structured data.
@@ -300,26 +308,46 @@ export function parseListingHtml(html: string): StreetEasyListingFields {
 
   // 4. Neighborhood. Matching our own list first is far more reliable than a
   // shape-based regex, and it keeps the value consistent with the typeahead.
-  // Longest match wins so "East Williamsburg" beats "Williamsburg".
-  const lowerHay = haystack.toLowerCase();
-  for (const candidate of NYC_NEIGHBORHOODS) {
-    const c = candidate.toLowerCase();
-    if (!new RegExp(`\\b${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(lowerHay)) continue;
-    if (!fields.neighborhood || candidate.length > fields.neighborhood.length) {
-      fields.neighborhood = candidate;
+  // Longest match wins so "East Williamsburg" beats "Williamsburg" — but a
+  // blind search of the *whole* page also catches site-wide "explore other
+  // neighborhoods" nav/footer links that every listing page carries
+  // regardless of which listing it is, and a long unrelated name there (e.g.
+  // "Bedford-Stuyvesant") can out-match the listing's real, shorter
+  // neighborhood. og:title/og:description are StreetEasy's own copy for
+  // *this* listing, so they're authoritative — search those first and only
+  // fall back to the full page text (title + description + visible copy) if
+  // neither names a neighborhood.
+  const titleDesc = `${title} ${description}`;
+  // Aliases ("Bed-Stuy") count as matches but resolve to the canonical name;
+  // the longest matching *term* wins.
+  function matchNeighborhood(hay: string): string | null {
+    const lower = hay.toLowerCase();
+    let found: { term: string; canonical: string } | null = null;
+    for (const [term, canonical] of neighborhoodTerms()) {
+      if (!new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(lower)) continue;
+      if (!found || term.length > found.term.length) found = { term, canonical };
     }
+    return found?.canonical ?? null;
   }
+  fields.neighborhood = matchNeighborhood(titleDesc) ?? matchNeighborhood(haystack);
+
   // Fall back to the shape StreetEasy copy uses: "… in Williamsburg, Brooklyn"
-  // or a bare "Williamsburg, Brooklyn" line.
-  const hood =
-    haystack.match(
-      /\bin\s+([A-Z][A-Za-z'’.\- ]{2,30}?),\s*(Brooklyn|Manhattan|Queens|Bronx|Staten Island|New York)\b/
-    ) ??
-    haystack.match(
-      /\b([A-Z][A-Za-z'’.\- ]{2,30}?),\s*(Brooklyn|Manhattan|Queens|Bronx|Staten Island|New York)\b/
+  // or a bare "Williamsburg, Brooklyn" line — same title/description-first
+  // scoping, for the same boilerplate-pollution reason.
+  function matchHoodBorough(hay: string): RegExpMatchArray | null {
+    return (
+      hay.match(
+        /\bin\s+([A-Z][A-Za-z'’.\- ]{2,30}?),\s*(Brooklyn|Manhattan|Queens|Bronx|Staten Island|New York)\b/
+      ) ??
+      hay.match(
+        /\b([A-Z][A-Za-z'’.\- ]{2,30}?),\s*(Brooklyn|Manhattan|Queens|Bronx|Staten Island|New York)\b/
+      )
     );
+  }
+  const hood = matchHoodBorough(titleDesc) ?? matchHoodBorough(haystack);
   if (hood) {
-    fields.neighborhood = fields.neighborhood ?? hood[1].trim();
+    fields.neighborhood =
+      fields.neighborhood ?? canonicalNeighborhood(hood[1]) ?? hood[1].trim();
     fields.borough = fields.borough ?? (hood[2] === "New York" ? "Manhattan" : hood[2]);
   }
   if (!fields.borough) {
@@ -346,6 +374,14 @@ export function parseListingHtml(html: string): StreetEasyListingFields {
     const needles = synonyms[amenity] ?? [amenity.toLowerCase()];
     if (needles.some((n) => lowerText.includes(n))) fields.amenities.push(amenity);
   }
+
+  // 5b. Listing brokerage — StreetEasy credits it as "Listing by X" /
+  // "Listed by X" / "Listing courtesy of X". Best-effort; the admin field is
+  // required either way.
+  const credit = text.match(
+    /\b(?:Listing|Listed)\s+(?:by|courtesy of):?\s+([A-Z0-9][A-Za-z0-9&'’.,\- ]{1,60}?)(?=\s*(?:$|[|·•]|\s(?:Listing|Listed|Report|Contact|Request|Email|Call|Ask|Agent|Phone|Save|Share)\b))/
+  );
+  if (credit) fields.brokerage = credit[1].trim().replace(/[.,]$/, "");
 
   // 6. Photos — StreetEasy serves listing images off Zillow's CDN.
   const photoRe = /https:\/\/photos\.zillowstatic\.com\/[^\s"'\\<>]+?\.(?:jpg|jpeg|png|webp)/gi;
