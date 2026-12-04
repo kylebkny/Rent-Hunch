@@ -772,6 +772,14 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
                   >
                     Post image
                   </a>
+                  <a
+                    href={`/api/admin/export/${s.listing_id}?format=story`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs underline"
+                  >
+                    Story
+                  </a>
                   <button onClick={() => removeSchedule(s.challenge_date)} className="text-xs text-panel-2 underline">
                     Remove
                   </button>
@@ -1125,6 +1133,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
                   </button>
                   <button onClick={() => patchListing(l.id, { review_status: "draft" })} className="rounded-full border border-panel-rule px-3 py-1.5">Unpublish</button>
                   <a href={`/api/admin/export/${l.id}`} target="_blank" rel="noopener noreferrer" className="rounded-full border border-panel-rule px-3 py-1.5 text-center">Post image</a>
+                  <a href={`/api/admin/export/${l.id}?format=story`} target="_blank" rel="noopener noreferrer" className="rounded-full border border-panel-rule px-3 py-1.5 text-center">Story</a>
                 </>
               ) : (
                 <button onClick={() => approve(l)} className="rounded-full bg-pub-bg text-pub-ink px-3 py-1.5 font-medium">
