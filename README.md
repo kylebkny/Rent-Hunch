@@ -13,7 +13,9 @@ Supabase project.
 - **Live (prod):** [game.resios.co](https://game.resios.co) — the Vercel
   `renthunch` project (domain attached and working).
 - **Admin:** `/admin` (Supabase email/password, allow-listed).
-- **Branch:** work has been landing on `claude/rent-hunch-game-build-0iqzeu`.
+- **Branch:** `main` deploys to production. The old
+  `claude/rent-hunch-game-build-0iqzeu` branch has nothing `main` lacks
+  (checked Dec 4); make `main` the GitHub default branch and branch from it.
 
 ---
 
@@ -108,7 +110,10 @@ server via the final `/api/guess` (and freeplay) response.
 | `game_state` | In-progress `current_round` + `guesses[]` + `hint` (hint-token reveal, once spent) — for resume. |
 | `profiles` | `display_name`, `streak_count`, `longest_streak`, `total_score`. |
 
-Migrations live in `supabase/migrations/` (`0001` … `0013`). The
+Migrations live in `supabase/migrations/` (`0001` … `0012`; there is no
+`0013` file: the `listings.category` change that `lib/category.ts` cites was
+run by hand, and Supabase's `schema_migrations` lists only `rent_hunch_init`,
+so migration history is not tracked in the database). The
 consolidated, idempotent schema is in **`SETUP.md`**. Migrations are applied
 by hand in the Supabase SQL editor — **if something won't save, check the
 latest migration was actually run** (that was the cause once already:
@@ -158,7 +163,8 @@ automatic queue only uses listings with **5+ photos** (`MIN_QUEUE_PHOTOS`).
   refill cron (vet, re-host photos, fill today … today+30).
 - `POST /api/admin/listings/:id/takedown` — blank photos + listing link
   everywhere (past rounds included), unschedule; guesses/scores stay.
-- `GET  /api/admin/export/:id[?edition=N]` — 1080×1350 "post this round"
+- `GET  /api/admin/export/:id[?edition=N][&format=story]` — Resios card
+  (Brand Kit v1.0), feed 1080×1350 or Story 1080×1920, "post this round"
   PNG for Instagram. Never shows the rent.
 - `POST /api/admin/import-seed` — one-time Leasing-OS seed upload (CSV/JSON,
   allow-listed columns only; see `lib/seed.ts`).
