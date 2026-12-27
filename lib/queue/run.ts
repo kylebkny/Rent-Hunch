@@ -4,6 +4,7 @@ import { addDays, todayET } from "@/lib/dates";
 import { rehostForQueue } from "@/lib/queue/photos";
 import { sendAlertEmail } from "@/lib/alerts";
 import { isWildcard, isWildcardDay } from "@/lib/category";
+import { locationRepair } from "@/lib/exr/location";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import {
   ALERT_BELOW_DAYS,
@@ -111,6 +112,36 @@ async function maintainListings(admin: Admin): Promise<{ vetted: number; flagged
     await admin.from("listings").update({ review_status: "ready" }).in("id", toVet);
   }
   return { vetted: toVet.length, flagged };
+}
+
+/**
+ * Correct EXR listings saved under the wrong borough (see lib/exr/location).
+ * Covers used and scheduled listings too, so live and queued rounds are fixed.
+ */
+async function repairLocations(admin: Admin): Promise<number> {
+  const rows = await fetchAll<{
+    id: string; neighborhood: string; city: string | null; transit: string | null; exr_listing_url: string | null;
+  }>((from, to) =>
+    admin
+      .from("listings")
+      .select("id, neighborhood, city, transit, exr_listing_url")
+      .in("source", AUTO_VET_SOURCES)
+      .not("exr_listing_url", "is", null)
+      .order("id")
+      .range(from, to)
+  );
+  let repaired = 0;
+  for (const row of rows) {
+    const fix = locationRepair(row);
+    if (!fix) continue;
+    const { error } = await admin.from("listings").update(fix).eq("id", row.id);
+    if (error) console.error("[queue] location repair failed", row.id, error.message);
+    else {
+      console.log("[queue] location repaired", row.id, `${row.neighborhood} -> ${fix.neighborhood}`);
+      repaired++;
+    }
+  }
+  return repaired;
 }
 
 /** Rounds live or scheduled from BUILDING_COOLDOWN_DAYS ago onward. */
@@ -297,6 +328,8 @@ export async function queueHealth(admin: Admin, today = todayET()): Promise<Queu
 export interface RefillResult extends QueueHealth {
   filled: number;
   vetted: number;
+  /** Listings whose borough was corrected from their EXR link. */
+  relocated: number;
   alerted: boolean;
   stopped_early: boolean;
 }
@@ -315,6 +348,7 @@ export async function refillQueue(
   const budget = opts.budgetMs ?? 240_000;
   const today = opts.today ?? todayET();
 
+  const relocated = await repairLocations(admin);
   const { vetted } = await maintainListings(admin);
   const { placed, taken } = await loadPlaced(admin, today);
   const pool = await loadCandidates(admin);
@@ -339,7 +373,7 @@ export async function refillQueue(
   if (health.days_queued < ALERT_BELOW_DAYS || health.wednesdays_without_wildcard.length > 0) {
     alerted = await alertLowQueue(admin, health);
   }
-  return { ...health, filled, vetted, alerted, stopped_early: stoppedEarly };
+  return { ...health, filled, vetted, relocated, alerted, stopped_early: stoppedEarly };
 }
 
 async function alertLowQueue(admin: Admin, h: QueueHealth): Promise<boolean> {

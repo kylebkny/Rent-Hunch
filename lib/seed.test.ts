@@ -59,3 +59,12 @@ test("JSON input works too", () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0].beds, 0);
 });
+
+test("the EXR link overrules a neighborhood copied from another listing", () => {
+  const { rows } = parseSeed(
+    JSON.stringify([{ address: "228 E 135th St", neighborhood: "Crown Heights", beds: 1, baths: 1, rent: 3000, photo_url: "https://p/1.jpg", exr_listing_url: "https://www.exrplatform.com/listings/1-bed-apartment-in-port-morris-the-bronx-ny/019cd3ac-7e2b-7318-9659-ec1a4616bcd4" }])
+  );
+  assert.equal(rows[0].neighborhood, "Port Morris");
+  assert.equal(rows[0].city, "Bronx");
+  assert.equal(rows[0].transit, "6");
+});

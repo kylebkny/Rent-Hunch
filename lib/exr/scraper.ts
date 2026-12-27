@@ -20,6 +20,8 @@
  *    backfills incrementally across runs.
  */
 
+import { cardEnd } from '@/lib/exr/location'
+
 const BASE_URL = 'https://www.exrplatform.com'
 const LISTINGS_PATH = '/listings/rentals'
 const PAGE_DELAY_MS = 1000 // 1 s between pages — 500 ms was triggering silent rate-limit breaks
@@ -360,6 +362,7 @@ function extractFromHtml(html: string, pageUrl: string): ExrListingRaw[] {
     }
   }
 
+  const linkStarts = allMatches.map(m => m.matchIndex)
   for (const { relUrl, matchIndex } of allMatches) {
     const exr_listing_url = toAbsoluteUrl(relUrl)
 
@@ -390,11 +393,14 @@ function extractFromHtml(html: string, pageUrl: string): ExrListingRaw[] {
 
     let borough: string | null = null
     let neighborhood: string | null = null
+    // This card only: the 2,000-character window runs into the next cards,
+    // which is how a Bronx unit once got a Brooklyn neighborhood.
+    const cardText = stripHtml(html.slice(matchIndex, cardEnd(matchIndex, linkStarts, html.length)))
     for (const b of NYC_BOROUGHS) {
-      if (cleanText.includes(b)) { borough = b; break }
+      if (cardText.includes(b)) { borough = b; break }
     }
     for (const n of NYC_NEIGHBORHOODS) {
-      if (cleanText.includes(n)) { neighborhood = n; break }
+      if (cardText.includes(n)) { neighborhood = n; break }
     }
 
     const concessionMatch = cleanText.match(

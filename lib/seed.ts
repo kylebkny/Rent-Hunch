@@ -7,6 +7,7 @@
  *   lifecycle_changed_at, exr_listing_url
  */
 import { canonicalNeighborhood, boroughOf } from "@/lib/neighborhood-canon";
+import { exrLinkLocation } from "@/lib/exr/location";
 import { deriveTransit } from "@/lib/transit";
 
 export const SEED_COLUMNS = [
@@ -141,7 +142,8 @@ export function parseSeed(input: string): SeedParseResult {
     const beds = num(r.beds);
     const baths = num(r.baths);
     const address = str(r.address);
-    const neighborhood = canonicalNeighborhood(str(r.neighborhood));
+    // The link is checked first: some exported rows carry another listing's neighborhood.
+    const neighborhood = exrLinkLocation(url)?.neighborhood ?? canonicalNeighborhood(str(r.neighborhood));
 
     if (!url) { skip("no EXR link"); continue; }
     if (seenUrls.has(url)) { skip("duplicate in file"); continue; }

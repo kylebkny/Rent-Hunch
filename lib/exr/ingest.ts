@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ExrListingRaw } from "@/lib/exr/scraper";
+import { withLinkLocation } from "@/lib/exr/location";
 import { deriveTransit, KNOWN_NEIGHBORHOODS } from "@/lib/transit";
 import { canonicalNeighborhood } from "@/lib/neighborhood-canon";
 import { todayET } from "@/lib/dates";
@@ -88,7 +89,7 @@ export async function ingestScrapedListings(
   scraped: ExrListingRaw[],
   seenUrls: string[]
 ): Promise<IngestResult> {
-  const usable = scraped.filter((r) => isEligible(r) && isComplete(r));
+  const usable = scraped.map(withLinkLocation).filter((r) => isEligible(r) && isComplete(r));
   const skipped = scraped.length - usable.length;
   // Every URL the site showed this run — used for conservative off-market
   // detection (a listing is only "gone" when absent from the whole site).

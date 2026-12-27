@@ -11,7 +11,7 @@ test("share line: monochrome blocks, score, clue, no rent", () => {
     neighborhood: "Bushwick",
     beds: 1,
   });
-  assert.equal(text, "What's the Rent #42\nBushwick · 1 bed\n▂▄▆█ 912/1000 in 4 guesses\ngame.resios.co");
+  assert.equal(text, "What's the Rent? #42\nBushwick · 1 bed\n▂▄▆█ 912/1000 in 4 guesses\ngame.resios.co");
   assert.doesNotMatch(text, /\$/);
   assert.doesNotMatch(text, /[🟩🟨🟥🟢🟠🔴]/u);
 });
@@ -19,7 +19,7 @@ test("share line: monochrome blocks, score, clue, no rent", () => {
 test("share line without clue, studio, single guess", () => {
   assert.equal(
     buildShareText({ edition: 1, score: 1000, bands: ["exact"], guessesUsed: 1 }),
-    "What's the Rent #1\n█ 1000/1000 in 1 guess\ngame.resios.co"
+    "What's the Rent? #1\n█ 1000/1000 in 1 guess\ngame.resios.co"
   );
   assert.match(
     buildShareText({ edition: 2, score: 10, bands: ["cold"], guessesUsed: 1, neighborhood: "Ridgewood", beds: 0 }),
@@ -29,5 +29,5 @@ test("share line without clue, studio, single guess", () => {
 
 test("wild card rounds say so in the share text", () => {
   const t = buildShareText({ edition: 50, score: 700, bands: ["warm"], guessesUsed: 2, wildcard: true });
-  assert.ok(t.startsWith("What's the Rent #50 · Wild card Wednesday"), t);
+  assert.ok(t.startsWith("What's the Rent? #50 · Wild card Wednesday"), t);
 });
