@@ -39,7 +39,7 @@ function beds(n: number): string {
  * The shareable result line. Non-spoiling: warmth blocks, score and the
  * round-0 clue, never the rent.
  *
- *   What's the Rent #42
+ *   What's the Rent? #42
  *   Bushwick · 1 bed
  *   ▂▄▆█ 912/1000 in 4 guesses
  *   game.resios.co

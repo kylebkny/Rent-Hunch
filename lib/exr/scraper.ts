@@ -9,7 +9,7 @@
  *     for EXR's Phoenix LiveView markup)
  *
  * Changes from the Leasing-OS original, for What's the Rent:
- *  - Collects the FULL /ads_images/ gallery per listing (`photos: string[]`)
+ *  - Collects the FULL photo gallery per listing (`photos: string[]`)
  *    instead of a single hero photo, so the game can reveal multiple photos.
  *  - `scrapeAllExrListings` also returns `seenUrls` (every listing URL seen
  *    on the site this run) so off-market detection downstream can be
@@ -19,6 +19,9 @@
  *    fetched per run, so the job fits inside serverless time limits and
  *    backfills incrementally across runs.
  */
+
+import { cardEnd } from '@/lib/exr/location'
+import { extractPhotos, parseListingPage, stripHtml, type ListingPage } from '@/lib/exr/page'
 
 const BASE_URL = 'https://www.exrplatform.com'
 const LISTINGS_PATH = '/listings/rentals'
@@ -91,6 +94,7 @@ async function fetchPage(url: string): Promise<string> {
       'Cache-Control': 'no-cache',
     },
     next: { revalidate: 0 },
+    signal: AbortSignal.timeout(15_000),
   }
   const res = await fetch(url, fetchOptions as RequestInit)
   if (!res.ok) {
@@ -294,21 +298,6 @@ function extractFromJsonLd(html: string): ExrListingRaw[] {
   return results
 }
 
-function stripHtml(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
 const NYC_BOROUGHS = ['Brooklyn', 'Queens', 'Manhattan', 'Bronx', 'Staten Island']
 
 const NYC_NEIGHBORHOODS = [
@@ -360,6 +349,7 @@ function extractFromHtml(html: string, pageUrl: string): ExrListingRaw[] {
     }
   }
 
+  const linkStarts = allMatches.map(m => m.matchIndex)
   for (const { relUrl, matchIndex } of allMatches) {
     const exr_listing_url = toAbsoluteUrl(relUrl)
 
@@ -390,11 +380,14 @@ function extractFromHtml(html: string, pageUrl: string): ExrListingRaw[] {
 
     let borough: string | null = null
     let neighborhood: string | null = null
+    // This card only: the 2,000-character window runs into the next cards,
+    // which is how a Bronx unit once got a Brooklyn neighborhood.
+    const cardText = stripHtml(html.slice(matchIndex, cardEnd(matchIndex, linkStarts, html.length)))
     for (const b of NYC_BOROUGHS) {
-      if (cleanText.includes(b)) { borough = b; break }
+      if (cardText.includes(b)) { borough = b; break }
     }
     for (const n of NYC_NEIGHBORHOODS) {
-      if (cleanText.includes(n)) { neighborhood = n; break }
+      if (cardText.includes(n)) { neighborhood = n; break }
     }
 
     const concessionMatch = cleanText.match(
@@ -440,56 +433,6 @@ function extractBuildingUrls(html: string): string[] {
     }
   }
   return results
-}
-
-// ─── photo extraction (full gallery) ─────────────────────────────────────────
-
-/**
- * Extract every genuine per-unit photo from a listing page.
- *
- * EXR serves images via imgix with URL-encoded inner paths. A page also
- * embeds building-marketing shots (/advertisements/) and agent headshots
- * (/agents/) that are reused across unrelated listings; only /ads_images/
- * URLs are the unit's own photography. We collect all image candidates,
- * keep just the /ads_images/ ones, and dedupe (multiple imgix renditions of
- * the same source collapse to one).
- */
-function extractPhotos(html: string): string[] {
-  const candidates: string[] = []
-
-  for (const m of html.matchAll(
-    /https:\/\/[^"'\s]*\.imgix\.net\/(https?%3A%2F%2F[^?"'\s&]+(?:\.jpg|\.jpeg|\.png|\.webp|\.avif)[^"'\s]*)/gi
-  )) {
-    try { candidates.push(decodeURIComponent(m[1]).replace(/&amp;/g, '&')) } catch { /* ignore */ }
-  }
-  for (const m of html.matchAll(/(https:\/\/[^"'\s]*\.imgix\.net\/[^"'\s]+)/gi)) {
-    candidates.push(m[1].replace(/&amp;/g, '&'))
-  }
-  for (const m of html.matchAll(/srcset=["'](https?:\/\/[^"'\s,]+)/g)) {
-    candidates.push(m[1].replace(/&amp;/g, '&'))
-  }
-  for (const m of html.matchAll(/\/_next\/image\?url=([^&"'\s]+)/g)) {
-    try {
-      const decoded = decodeURIComponent(m[1])
-      candidates.push(decoded.startsWith('http') ? decoded : toAbsoluteUrl(decoded))
-    } catch { /* ignore */ }
-  }
-  for (const m of html.matchAll(
-    /src=["'](https?:\/\/[^"'\s]{20,}\.(?:jpg|jpeg|png|webp|avif)[^"'\s]*)["']/gi
-  )) {
-    candidates.push(m[1].replace(/&amp;/g, '&'))
-  }
-
-  const seen = new Set<string>()
-  const photos: string[] = []
-  for (const url of candidates) {
-    if (!/\/ads_images\//i.test(url)) continue
-    const key = url.split('?')[0]
-    if (seen.has(key)) continue
-    seen.add(key)
-    photos.push(key)
-  }
-  return photos
 }
 
 // ─── listing enrichment ──────────────────────────────────────────────────────
@@ -621,30 +564,14 @@ async function enrichListings(
   return [...byUrl.values()]
 }
 
-/**
- * Fetch just the photos for a set of listing detail pages — no index scrape.
- * Used to backfill photos for listings already in the DB, fast.
- */
-export async function scrapeListingPhotos(
-  urls: string[]
-): Promise<{ url: string; photos: string[] }[]> {
-  const BATCH_SIZE = 5;
-  const out: { url: string; photos: string[] }[] = [];
-  for (let i = 0; i < urls.length; i += BATCH_SIZE) {
-    const batch = urls.slice(i, i + BATCH_SIZE);
-    const results = await Promise.allSettled(
-      batch.map(async (url) => {
-        try {
-          const html = await fetchPage(url);
-          return { url, photos: extractPhotos(html) };
-        } catch {
-          return { url, photos: [] };
-        }
-      })
-    );
-    for (const r of results) if (r.status === "fulfilled") out.push(r.value);
+/** Read one listing page for status, advertised rent and photos. Never throws. */
+export async function fetchListingPage(url: string): Promise<ListingPage> {
+  try {
+    return parseListingPage(await fetchPage(url))
+  } catch (err) {
+    const missing = /^HTTP (404|410) /.test(err instanceof Error ? err.message : '')
+    return { availability: missing ? 'missing' : 'unknown', rent: null, photos: [] }
   }
-  return out;
 }
 
 // ─── page scraper ────────────────────────────────────────────────────────────

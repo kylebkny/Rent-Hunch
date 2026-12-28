@@ -4,6 +4,8 @@ import { addDays, todayET } from "@/lib/dates";
 import { rehostForQueue } from "@/lib/queue/photos";
 import { sendAlertEmail } from "@/lib/alerts";
 import { isWildcard, isWildcardDay } from "@/lib/category";
+import { recheckPool, recheckSchedule, verifyOffMarket, type Verifiable } from "@/lib/queue/verify";
+import { locationRepair } from "@/lib/exr/location";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import {
   ALERT_BELOW_DAYS,
@@ -113,6 +115,36 @@ async function maintainListings(admin: Admin): Promise<{ vetted: number; flagged
   return { vetted: toVet.length, flagged };
 }
 
+/**
+ * Correct EXR listings saved under the wrong borough (see lib/exr/location).
+ * Covers used and scheduled listings too, so live and queued rounds are fixed.
+ */
+async function repairLocations(admin: Admin): Promise<number> {
+  const rows = await fetchAll<{
+    id: string; neighborhood: string; city: string | null; transit: string | null; exr_listing_url: string | null;
+  }>((from, to) =>
+    admin
+      .from("listings")
+      .select("id, neighborhood, city, transit, exr_listing_url")
+      .in("source", AUTO_VET_SOURCES)
+      .not("exr_listing_url", "is", null)
+      .order("id")
+      .range(from, to)
+  );
+  let repaired = 0;
+  for (const row of rows) {
+    const fix = locationRepair(row);
+    if (!fix) continue;
+    const { error } = await admin.from("listings").update(fix).eq("id", row.id);
+    if (error) console.error("[queue] location repair failed", row.id, error.message);
+    else {
+      console.log("[queue] location repaired", row.id, `${row.neighborhood} -> ${fix.neighborhood}`);
+      repaired++;
+    }
+  }
+  return repaired;
+}
+
 /** Rounds live or scheduled from BUILDING_COOLDOWN_DAYS ago onward. */
 async function loadPlaced(admin: Admin, today: string): Promise<{ placed: PlacedRound[]; taken: Set<string> }> {
   const since = addDays(today, -BUILDING_COOLDOWN_DAYS);
@@ -132,6 +164,11 @@ async function loadPlaced(admin: Admin, today: string): Promise<{ placed: Placed
   return { placed, taken };
 }
 
+type PoolRow = Candidate & Verifiable & { photos: string[] };
+
+/** Unreadable EXR pages in a row before we assume the site is down. */
+const MAX_UNREADABLE = 3;
+
 /**
  * Featurable listings the automatic queue may use. `minPhotos` is
  * MIN_QUEUE_PHOTOS normally; the rollover's last resort passes 1 so a day is
@@ -140,11 +177,11 @@ async function loadPlaced(admin: Admin, today: string): Promise<{ placed: Placed
 export async function loadCandidates(
   admin: Admin,
   minPhotos = MIN_QUEUE_PHOTOS
-): Promise<(Candidate & { photos: string[] })[]> {
-  const data = await fetchAll<ListingRow & { photos: string[] }>((from, to) =>
+): Promise<PoolRow[]> {
+  const data = await fetchAll<ListingRow & Verifiable & { photos: string[] }>((from, to) =>
     admin
       .from("featurable_listings")
-      .select("id, neighborhood, beds, actual_rent, building_key, created_at, photos, needs_attention, category")
+      .select("id, neighborhood, beds, actual_rent, building_key, created_at, photos, needs_attention, category, source, exr_listing_url, permission_received, rent_kind")
       .order("id")
       .range(from, to)
   );
@@ -166,6 +203,10 @@ export async function loadCandidates(
       created_at: r.created_at,
       category: (r as { category?: string | null }).category ?? "everyday",
       photos: Array.isArray(r.photos) ? r.photos : [],
+      source: r.source,
+      exr_listing_url: r.exr_listing_url,
+      permission_received: r.permission_received,
+      rent_kind: r.rent_kind,
     }))
     .filter((r) => r.photos.length >= minPhotos);
 }
@@ -209,16 +250,25 @@ async function preparePhotos(
 export async function placeOne(
   admin: Admin,
   date: string,
-  pool: (Candidate & { photos: string[] })[],
+  pool: PoolRow[],
   placed: PlacedRound[],
   table: "scheduled_challenges" | "none",
   minPhotos = MIN_QUEUE_PHOTOS
 ): Promise<string | null> {
+  let unreadable = 0;
   while (pool.length > 0) {
     const pick = pickForDate(date, pool, placed);
     if (!pick) return null;
-    pool.splice(pool.indexOf(pick as Candidate & { photos: string[] }), 1);
-    const full = pick as Candidate & { photos: string[] };
+    pool.splice(pool.indexOf(pick as PoolRow), 1);
+    const full = pick as PoolRow;
+    // Never publish a unit EXR still advertises; also picks up the advertised rent.
+    const verdict = await verifyOffMarket(admin, full);
+    if (verdict === "unknown" && ++unreadable >= MAX_UNREADABLE) {
+      console.error("[queue] EXR pages unreadable; stopping", date);
+      return null;
+    }
+    if (verdict !== "ok") continue;
+    unreadable = 0;
     if (!(await preparePhotos(admin, full, minPhotos))) continue;
 
     if (table === "scheduled_challenges") {
@@ -233,7 +283,7 @@ export async function placeOne(
       }
     }
     await admin.from("listings").update({ status: "used" }).eq("id", pick.id);
-    placed.push({ date, ...pick });
+    placed.push({ date, ...full });
     return pick.id;
   }
   return null;
@@ -297,6 +347,10 @@ export async function queueHealth(admin: Admin, today = todayET()): Promise<Queu
 export interface RefillResult extends QueueHealth {
   filled: number;
   vetted: number;
+  /** Listings whose borough was corrected from their EXR link. */
+  relocated: number;
+  /** Scheduled rounds removed because EXR still advertises the unit. */
+  pulled: number;
   alerted: boolean;
   stopped_early: boolean;
 }
@@ -315,7 +369,9 @@ export async function refillQueue(
   const budget = opts.budgetMs ?? 240_000;
   const today = opts.today ?? todayET();
 
+  const relocated = await repairLocations(admin);
   const { vetted } = await maintainListings(admin);
+  const pulled = await recheckSchedule(admin, today);
   const { placed, taken } = await loadPlaced(admin, today);
   const pool = await loadCandidates(admin);
 
@@ -334,12 +390,14 @@ export async function refillQueue(
     filled++;
   }
 
+  if (Date.now() - started < budget - 60_000) await recheckPool(admin, today);
+
   const health = await queueHealth(admin, today);
   let alerted = false;
   if (health.days_queued < ALERT_BELOW_DAYS || health.wednesdays_without_wildcard.length > 0) {
     alerted = await alertLowQueue(admin, health);
   }
-  return { ...health, filled, vetted, alerted, stopped_early: stoppedEarly };
+  return { ...health, filled, vetted, relocated, pulled, alerted, stopped_early: stoppedEarly };
 }
 
 async function alertLowQueue(admin: Admin, h: QueueHealth): Promise<boolean> {

@@ -25,7 +25,7 @@ export async function sendDailyPush(admin: SupabaseClient, edition: number): Pro
   if (!subs || subs.length === 0) return 0;
 
   const payload = JSON.stringify({
-    title: "What's the Rent",
+    title: "What's the Rent?",
     body: `#${edition} is up — can you price it?`,
     url: "/",
   });
