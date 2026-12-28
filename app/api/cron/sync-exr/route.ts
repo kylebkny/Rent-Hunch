@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { runExrSync } from "@/lib/exr/sync";
 
-// Scraping many pages + detail pages is slow; give it the max the plan allows.
-export const maxDuration = 60;
+// Scraping, then confirming departures page by page, is slow; give it the max the plan allows.
+export const maxDuration = 300;
 
 const MAX_ENRICH_PER_RUN = 30;
 

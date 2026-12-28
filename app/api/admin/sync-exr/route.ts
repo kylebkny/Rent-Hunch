@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { runExrSync } from "@/lib/exr/sync";
 
 // Same time budget as the cron.
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 /** Admin-triggered EXR sync (no cron secret exposed to the client). */
 export async function POST() {

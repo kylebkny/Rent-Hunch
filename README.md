@@ -177,7 +177,10 @@ automatic queue only uses listings with **5+ photos** (`MIN_QUEUE_PHOTOS`).
 - `GET /api/cron/refill-queue` — 04:40 UTC daily. Keeps today … today+30
   scheduled from `featurable_listings` using the mix/cooldown picker
   (`lib/queue/picker.ts`); emails `ALERT_EMAIL` if fewer than 14 days are
-  covered.
+  covered. Before filling, it re-opens the EXR page of every scheduled round
+  and pulls any unit that no longer says "No Longer Available"
+  (`lib/queue/verify.ts`); new picks get the same check, which also saves the
+  advertised rent. 100 more pool listings are re-checked each night.
 - `GET /api/cron/new-challenge` — 05:05 UTC daily (00:05 ET in winter,
   01:05 in summer). Promotes the scheduled round, else picks one now. The
   player route also creates the round lazily if a cron missed, so a day

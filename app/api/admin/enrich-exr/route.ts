@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/admin-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { scrapeListingPhotos } from "@/lib/exr/scraper";
+import { fetchListingPage } from "@/lib/exr/scraper";
+import { decide } from "@/lib/exr/page";
+import { mapWithConcurrency } from "@/lib/concurrency";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { MIN_QUEUE_PHOTOS } from "@/lib/queue/picker";
 
@@ -21,10 +23,13 @@ export async function POST() {
   }
   const admin = createAdminClient();
 
-  const rows = await fetchAll<{ id: string; exr_listing_url: string | null; photos: unknown }>((from, to) =>
+  const rows = await fetchAll<{
+    id: string; exr_listing_url: string | null; photos: unknown; status: string; actual_rent: number;
+    rent_kind: string | null; permission_received: boolean | null; is_off_market: boolean;
+  }>((from, to) =>
     admin
       .from("listings")
-      .select("id, exr_listing_url, photos")
+      .select("id, exr_listing_url, photos, status, actual_rent, rent_kind, permission_received, is_off_market")
       .in("source", ["exr", "exr_archive"])
       .is("removed_at", null)
       .not("exr_listing_url", "is", null)
@@ -43,16 +48,20 @@ export async function POST() {
     return NextResponse.json({ ok: true, updated: 0, remaining: 0 });
   }
 
-  const urlToId = new Map(batch.map((r) => [r.exr_listing_url as string, r.id]));
-  const results = await scrapeListingPhotos(batch.map((r) => r.exr_listing_url as string));
-
   let updated = 0;
-  for (const { url, photos } of results) {
-    const id = urlToId.get(url);
-    if (!id || photos.length <= (have.get(id) ?? 0)) continue;
-    await admin.from("listings").update({ photos }).eq("id", id);
-    updated++;
-  }
+  await mapWithConcurrency(batch, 5, async (r) => {
+    const page = await fetchListingPage(r.exr_listing_url as string);
+    const update: Record<string, unknown> = {};
+    if (page.photos.length > (have.get(r.id) ?? 0)) update.photos = page.photos;
+    // Same page, same visit: correct the rent and off-market flag too. Used
+    // listings are left as played; the nightly check covers scheduled ones.
+    if (r.status === "active" && r.is_off_market && !r.permission_received) {
+      Object.assign(update, decide(r, page).update);
+    }
+    if (Object.keys(update).length === 0) return;
+    const { error } = await admin.from("listings").update(update).eq("id", r.id);
+    if (!error && update.photos) updated++;
+  });
 
   return NextResponse.json({ ok: true, updated, remaining: totalRemaining - updated });
 }

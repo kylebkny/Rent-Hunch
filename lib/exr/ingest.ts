@@ -1,6 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ExrListingRaw } from "@/lib/exr/scraper";
+import { fetchListingPage } from "@/lib/exr/scraper";
+import { decide } from "@/lib/exr/page";
 import { withLinkLocation } from "@/lib/exr/location";
 import { deriveTransit, KNOWN_NEIGHBORHOODS } from "@/lib/transit";
 import { canonicalNeighborhood } from "@/lib/neighborhood-canon";
@@ -12,6 +14,10 @@ import { fetchAll, chunks } from "@/lib/supabase/fetch-all";
 // PLUTO lookups run per newly-discovered listing during a sync — bound how
 // many are in flight at once rather than firing the whole batch together.
 const PLUTO_CONCURRENCY = 5;
+
+// Listings that left the index and get their page opened per sync. The rest
+// stay on-market (safe) and are picked up by later syncs.
+const MAX_CONFIRM_PER_SYNC = 100;
 
 const KNOWN = new Set(KNOWN_NEIGHBORHOODS.map((n) => n.toLowerCase()));
 const ELIGIBLE_BOROUGHS = new Set(["brooklyn", "manhattan"]);
@@ -80,9 +86,9 @@ function toInsertRow(raw: ExrListingRaw) {
  *  - insert new listings as off-market=false drafts,
  *  - refresh rent/photos for existing (non-used) ones and mark them still
  *    on-market,
- *  - flip any previously-seen EXR listing that has now DISAPPEARED from the
- *    site to is_off_market=true (it leased) — this is what makes it safe to
- *    feature, since we never publish a live asking price.
+ *  - flip any previously-seen EXR listing that has left the index AND whose
+ *    own page says "No Longer Available" to is_off_market=true — this is what
+ *    makes it safe to feature, since we never publish a live asking price.
  */
 export async function ingestScrapedListings(
   admin: SupabaseClient,
@@ -97,11 +103,13 @@ export async function ingestScrapedListings(
 
   // Must see EVERY known row: a capped read here is what used to re-insert
   // the same unit on each sync once the table passed 1,000 EXR rows.
-  const existingRows = await fetchAll<{ id: string; exr_listing_url: string | null; status: string; removed_at: string | null }>(
+  const existingRows = await fetchAll<{ id: string; exr_listing_url: string | null; status: string; removed_at: string | null;
+    is_off_market: boolean; actual_rent: number; rent_kind: string | null;
+  }>(
     (from, to) =>
       admin
         .from("listings")
-        .select("id, exr_listing_url, status, removed_at")
+        .select("id, exr_listing_url, status, removed_at, is_off_market, actual_rent, rent_kind")
         .in("source", ["exr", "exr_archive"])
         .order("id")
         .range(from, to)
@@ -159,27 +167,27 @@ export async function ingestScrapedListings(
     }
   }
 
-  // Absence => off-market. Any previously-seen EXR listing not present
-  // ANYWHERE on the site this run (and not already used) has left the site:
-  // mark it off-market/featurable.
-  const absentIds = existingRows
-    .filter(
-      (row) =>
-        row.exr_listing_url && !seen.has(row.exr_listing_url) && row.status !== "used" && !row.removed_at
-    )
-    .map((row) => row.id);
+  // Leaving the index is only a hint: we read a limited number of index
+  // pages, so a unit can drop out of view while still advertised. Each one is
+  // off-market only once its own page says "No Longer Available".
+  const absent = existingRows.filter(
+    (row) =>
+      row.exr_listing_url && !seen.has(row.exr_listing_url) && row.status !== "used" && !row.removed_at && !row.is_off_market
+  );
+  // Random sample, so units that stay advertised don't block the others.
+  const toConfirm = [...absent].sort(() => Math.random() - 0.5).slice(0, MAX_CONFIRM_PER_SYNC);
 
   let markedOffMarket = 0;
-  for (const ids of chunks(absentIds)) {
-    const { data } = await admin
+  await mapWithConcurrency(toConfirm, PLUTO_CONCURRENCY, async (row) => {
+    const { verdict, update } = decide(row, await fetchListingPage(row.exr_listing_url as string));
+    if (verdict !== "ok") return;
+    const { error } = await admin
       .from("listings")
-      // The day we noticed it leave the site is our best "leased" date.
-      .update({ is_off_market: true, leased_at: todayET() })
-      .in("id", ids)
-      .eq("is_off_market", false)
-      .select("id");
-    markedOffMarket += data?.length ?? 0;
-  }
+      // The day we confirmed it left the site is our best "leased" date.
+      .update({ ...update, is_off_market: true, leased_at: todayET() })
+      .eq("id", row.id);
+    if (!error) markedOffMarket++;
+  });
 
   return { scraped: scraped.length, inserted, updated, markedOffMarket, skipped };
 }
